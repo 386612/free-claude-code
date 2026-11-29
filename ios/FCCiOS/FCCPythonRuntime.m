@@ -32,8 +32,7 @@ static wchar_t *FCCWideString(NSString *value) {
         NSString *pythonHome = [bundle stringByAppendingPathComponent:@"python"];
         NSString *versionPath = [pythonHome stringByAppendingPathComponent:@"lib/python3.14"];
         NSString *dynloadPath = [versionPath stringByAppendingPathComponent:@"lib-dynload"];
-        NSString *nativePackagesPath = [bundle stringByAppendingPathComponent:@"native-packages"];
-        NSString *packagesPath = [bundle stringByAppendingPathComponent:@"python-packages.zip"];
+        NSString *packagesPath = [bundle stringByAppendingPathComponent:@"python-packages"];
 
         PyConfig config;
         PyConfig_InitIsolatedConfig(&config);
@@ -63,7 +62,7 @@ static wchar_t *FCCWideString(NSString *value) {
 
         if (!PyStatus_Exception(status)) {
             config.module_search_paths_set = 1;
-            for (NSString *path in @[versionPath, dynloadPath, nativePackagesPath, packagesPath]) {
+            for (NSString *path in @[versionPath, dynloadPath, packagesPath]) {
                 wchar_t *widePath = FCCWideString(path);
                 if (!widePath) {
                     status = PyStatus_Error("Unable to decode Python module path");

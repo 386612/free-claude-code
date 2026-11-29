@@ -10,8 +10,7 @@ targets:
     sources:
       - path: FCCiOS
     resources:
-      - path: python-packages.zip
-      - path: native-packages
+      - path: python-packages
         type: folder
     dependencies:
       - framework: Python.xcframework
