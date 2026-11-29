@@ -58,6 +58,13 @@ jobs:
           test -n "$SDIST"
           tar -xzf "$SDIST" -C "$RUNNER_TEMP/pydantic-source" --strip-components=1
           export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          PYTHON_FRAMEWORK_BINARY="$(find "$GITHUB_WORKSPACE/ios/Python.xcframework" -path '*/Python.framework/Python' -print -quit)"
+          test -f "$PYTHON_FRAMEWORK_BINARY"
+          mkdir -p "$RUNNER_TEMP/python-link"
+          ln -sf "$PYTHON_FRAMEWORK_BINARY" "$RUNNER_TEMP/python-link/libpython3.14.dylib"
+          export PYO3_CROSS_LIB_DIR="$RUNNER_TEMP/python-link"
+          echo "Using embedded Python library: $PYTHON_FRAMEWORK_BINARY"
+          otool -D "$PYTHON_FRAMEWORK_BINARY"
           cd "$RUNNER_TEMP/pydantic-source"
           cargo build --release --lib --target aarch64-apple-ios
           EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f \\( -name '*.dylib' -o -name '*.so' \\) -print -quit)"
