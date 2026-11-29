@@ -9,6 +9,20 @@ targets:
     platform: iOS
     sources:
       - path: FCCiOS
+    resources:
+      - path: FCCiOS/python-packages
+    dependencies:
+      - framework:
+          path: Python.xcframework
+          embed: true
+    postBuildScripts:
+      - name: Process embedded Python libraries
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          source "$PROJECT_DIR/Python.xcframework/build/utils.sh"
+          export EXPANDED_CODE_SIGN_IDENTITY="-"
+          install_python Python.xcframework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.386612.fcc-ios
@@ -17,6 +31,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: FCC
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.9"
+        SWIFT_OBJC_BRIDGING_HEADER: FCCiOS/FCCiOS-Bridging-Header.h
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         CODE_SIGN_STYLE: Manual
