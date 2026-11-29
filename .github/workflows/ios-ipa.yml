@@ -10,6 +10,10 @@ on:
       - "src/free_claude_code/**"
       - ".github/workflows/ios-ipa.yml"
 
+concurrency:
+  group: fcc-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -21,6 +25,16 @@ jobs:
       - name: Checkout FCC
         uses: actions/checkout@v4
 
+      - name: Set up host Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.10"
+
+      - name: Set up Rust for iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
       - name: Build CPython 3.14.10 for iOS
         run: |
           git clone --depth 1 --branch v3.14.10 https://github.com/python/cpython.git "$RUNNER_TEMP/cpython"
@@ -28,6 +42,36 @@ jobs:
           python3 Apple build iOS all
           mkdir -p "$GITHUB_WORKSPACE/ios"
           cp -R cross-build/iOS/Python.xcframework "$GITHUB_WORKSPACE/ios/Python.xcframework"
+
+      - name: Build pydantic-core for iOS device
+        env:
+          PYO3_CROSS: "1"
+          PYO3_CROSS_PYTHON_VERSION: "3.14"
+          PYO3_CROSS_PYTHON_IMPLEMENTATION: "CPython"
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip maturin==1.16.0
+          mkdir -p "$RUNNER_TEMP/pydantic-sdist" "$RUNNER_TEMP/pydantic-source" "$RUNNER_TEMP/pydantic-wheels"
+          python -m pip download --no-deps --no-binary=:all: --dest "$RUNNER_TEMP/pydantic-sdist" "pydantic-core==2.50.4"
+          SDIST="$(find "$RUNNER_TEMP/pydantic-sdist" -maxdepth 1 -name 'pydantic_core-*.tar.gz' -print -quit)"
+          test -n "$SDIST"
+          tar -xzf "$SDIST" -C "$RUNNER_TEMP/pydantic-source" --strip-components=1
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          cd "$RUNNER_TEMP/pydantic-source"
+          maturin build --release --target aarch64-apple-ios --interpreter python --out "$RUNNER_TEMP/pydantic-wheels"
+          WHEEL="$(find "$RUNNER_TEMP/pydantic-wheels" -maxdepth 1 -name '*.whl' -print -quit)"
+          test -n "$WHEEL"
+          mkdir -p "$GITHUB_WORKSPACE/ios/native-packages"
+          python - "$WHEEL" "$GITHUB_WORKSPACE/ios/native-packages" <<'PY'
+          import sys
+          import zipfile
+          wheel, destination = sys.argv[1:]
+          with zipfile.ZipFile(wheel) as archive:
+              archive.extractall(destination)
+          PY
+          test -f "$GITHUB_WORKSPACE/ios/native-packages/pydantic_core/__init__.py"
+          find "$GITHUB_WORKSPACE/ios/native-packages/pydantic_core" -maxdepth 1 -name '*_pydantic_core*.so' -print -quit | grep -q .
 
       - name: Bundle FCC Python sources
         run: |

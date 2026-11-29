@@ -11,6 +11,8 @@ targets:
       - path: FCCiOS
     resources:
       - path: python-packages.zip
+      - path: native-packages
+        type: folder
     dependencies:
       - framework: Python.xcframework
         embed: true
