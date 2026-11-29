@@ -32,7 +32,7 @@ static wchar_t *FCCWideString(NSString *value) {
         NSString *pythonHome = [bundle stringByAppendingPathComponent:@"python"];
         NSString *versionPath = [pythonHome stringByAppendingPathComponent:@"lib/python3.14"];
         NSString *dynloadPath = [versionPath stringByAppendingPathComponent:@"lib-dynload"];
-        NSString *packagesPath = [bundle stringByAppendingPathComponent:@"python-packages"];
+        NSString *packagesPath = [bundle stringByAppendingPathComponent:@"python-packages.zip"];
 
         PyConfig config;
         PyConfig_InitIsolatedConfig(&config);
