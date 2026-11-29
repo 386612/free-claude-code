@@ -10,7 +10,7 @@ struct FCCiOSApp: App {
 }
 
 struct ContentView: View {
-    @State private var runtimeStatus = "Python runtime is not bundled yet"
+    private let runtimeStatus = "Python runtime is not bundled yet"
 
     var body: some View {
         NavigationStack {
@@ -51,7 +51,7 @@ struct ContentView: View {
     private func statusRow(_ title: String, done: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? .green : .secondary)
+                .foregroundStyle(done ? Color.green : Color.secondary)
             Text(title)
             Spacer()
             Text(done ? "準備済み" : "未実装")
