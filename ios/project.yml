@@ -12,9 +12,8 @@ targets:
     resources:
       - path: FCCiOS/python-packages
     dependencies:
-      - framework:
-          path: Python.xcframework
-          embed: true
+      - framework: Python.xcframework
+        embed: true
     postBuildScripts:
       - name: Process embedded Python libraries
         basedOnDependencyAnalysis: false
