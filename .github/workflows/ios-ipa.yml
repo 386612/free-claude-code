@@ -7,6 +7,7 @@ on:
       - ios-port
     paths:
       - "ios/**"
+      - "src/free_claude_code/**"
       - ".github/workflows/ios-ipa.yml"
 
 permissions:
@@ -15,9 +16,25 @@ permissions:
 jobs:
   build-ipa:
     runs-on: macos-15
+    timeout-minutes: 180
     steps:
-      - name: Checkout
+      - name: Checkout FCC
         uses: actions/checkout@v4
+
+      - name: Build CPython 3.14.10 for iOS
+        run: |
+          git clone --depth 1 --branch v3.14.10 https://github.com/python/cpython.git "$RUNNER_TEMP/cpython"
+          cd "$RUNNER_TEMP/cpython"
+          python3 Apple build iOS all
+          mkdir -p "$GITHUB_WORKSPACE/ios"
+          cp -R cross-build/iOS/Python.xcframework "$GITHUB_WORKSPACE/ios/Python.xcframework"
+
+      - name: Bundle FCC Python sources
+        run: |
+          mkdir -p ios/FCCiOS/python-packages
+          cp -R src/free_claude_code ios/FCCiOS/python-packages/
+          cp pyproject.toml ios/FCCiOS/python-packages/
+          cp README.md ios/FCCiOS/python-packages/
 
       - name: Install XcodeGen
         run: brew install xcodegen
