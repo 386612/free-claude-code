@@ -63,6 +63,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/python-link"
           ln -sf "$PYTHON_FRAMEWORK_BINARY" "$RUNNER_TEMP/python-link/libpython3.14.dylib"
           export PYO3_CROSS_LIB_DIR="$RUNNER_TEMP/python-link"
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$RUNNER_TEMP/python-link"
           echo "Using embedded Python library: $PYTHON_FRAMEWORK_BINARY"
           otool -D "$PYTHON_FRAMEWORK_BINARY"
           cd "$RUNNER_TEMP/pydantic-source"
