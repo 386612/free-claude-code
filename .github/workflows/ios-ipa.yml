@@ -31,10 +31,13 @@ jobs:
 
       - name: Bundle FCC Python sources
         run: |
-          mkdir -p ios/FCCiOS/python-packages
-          cp -R src/free_claude_code ios/FCCiOS/python-packages/
-          cp pyproject.toml ios/FCCiOS/python-packages/
-          cp README.md ios/FCCiOS/python-packages/
+          mkdir -p ios/python-packages
+          cp -R src/free_claude_code ios/python-packages/
+          cp pyproject.toml ios/python-packages/
+          cp README.md ios/python-packages/
+          cd ios/python-packages
+          /usr/bin/zip -qry ../python-packages.zip free_claude_code pyproject.toml README.md
+          cd "$GITHUB_WORKSPACE"
 
       - name: Install XcodeGen
         run: brew install xcodegen
