@@ -4,6 +4,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FCCPythonRuntime : NSObject
 - (BOOL)start:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(start());
+- (NSInteger)startServer:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(startServer());
+- (void)stopServer;
 @end
 
 NS_ASSUME_NONNULL_END
