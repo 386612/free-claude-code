@@ -88,39 +88,33 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/fcc-pure-wheels" ios/python-packages
           python - <<'PY'
+          import os
           import tomllib
           from pathlib import Path
 
           lock = tomllib.loads(Path("uv.lock").read_text())
           requirements = set()
           for package in lock.get("package", []):
-              wheels = package.get("wheels", [])
               if any(
                   wheel.get("name", "").endswith(
                       ("-py3-none-any.whl", "-py2.py3-none-any.whl")
                   )
-                  for wheel in wheels
+                  for wheel in package.get("wheels", [])
               ):
                   requirements.add(f"{package['name']}=={package['version']}")
-          Path("$RUNNER_TEMP/fcc-pure-requirements.txt").write_text(
-              "\\n".join(sorted(requirements)) + "\\n"
-          )
+          output = Path(os.environ["RUNNER_TEMP"]) / "fcc-pure-requirements.txt"
+          output.write_text("\n".join(sorted(requirements)) + "\n")
           print(f"Found {len(requirements)} locked packages with universal wheels")
           PY
           while IFS= read -r requirement; do
             [ -n "$requirement" ] || continue
-            if ! python -m pip download \\
-              --no-deps --only-binary=:all: \\
-              --platform any --python-version 3.14 \\
-              --implementation py --abi none \\
-              --dest "$RUNNER_TEMP/fcc-pure-wheels" "$requirement"; then
+            if ! python -m pip download --no-deps --only-binary=:all: --platform any --python-version 3.14 --implementation py --abi none --dest "$RUNNER_TEMP/fcc-pure-wheels" "$requirement"; then
               echo "::warning::Could not download universal wheel for $requirement"
             fi
           done < "$RUNNER_TEMP/fcc-pure-requirements.txt"
           for wheel in "$RUNNER_TEMP"/fcc-pure-wheels/*.whl; do
             [ -f "$wheel" ] || continue
-            python -m pip install --no-deps --no-compile \\
-              --target ios/python-packages "$wheel"
+            python -m pip install --no-deps --no-compile --target ios/python-packages "$wheel"
           done
           echo "Bundled universal wheel count: $(find "$RUNNER_TEMP/fcc-pure-wheels" -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')"
 
