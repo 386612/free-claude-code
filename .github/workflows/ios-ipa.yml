@@ -68,7 +68,7 @@ jobs:
           otool -D "$PYTHON_FRAMEWORK_BINARY"
           cd "$RUNNER_TEMP/pydantic-source"
           cargo build --release --lib --target aarch64-apple-ios --features pyo3/extension-module
-          EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f \\( -name '*.dylib' -o -name '*.so' \\) -print -quit)"
+          EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f -name '*.dylib' -print -quit)"
           test -n "$EXTENSION"
           PACKAGE_DIR="$(find . -type f -path '*/pydantic_core/__init__.py' -print -quit | sed 's|/pydantic_core/__init__.py$||')"
           test -n "$PACKAGE_DIR"
