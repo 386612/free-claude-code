@@ -13,6 +13,7 @@ _SERVER_THREAD: threading.Thread | None = None
 _SERVER: Any = None
 _SERVER_ERROR: str | None = None
 _READY = threading.Event()
+_RESTART_REQUESTED = threading.Event()
 _LOCK = threading.Lock()
 
 
@@ -39,38 +40,62 @@ def _serve() -> None:
         from free_claude_code.cli.commands import load_server_settings
         from free_claude_code.runtime.bootstrap import build_asgi_app
 
-        settings = load_server_settings().model_copy(
-            update={"host": "127.0.0.1", "open_admin_browser": False}
-        )
-        app = build_asgi_app(settings)
+        while True:
+            _RESTART_REQUESTED.clear()
+            settings = load_server_settings().model_copy(
+                update={"host": "127.0.0.1", "open_admin_browser": False}
+            )
+            app = build_asgi_app(settings, restart_callback=_request_restart)
 
-        class IOSServer(Server):
-            async def startup(self, sockets=None) -> None:
-                await super().startup(sockets)
-                if self.started and not self.should_exit:
-                    _READY.set()
+            class IOSServer(Server):
+                async def startup(self, sockets=None) -> None:
+                    await super().startup(sockets)
+                    if self.started and not self.should_exit:
+                        app.runtime.http_started()
+                        _READY.set()
 
-        config = Config(
-            app,
-            host="127.0.0.1",
-            port=settings.port,
-            log_config=None,
-            access_log=False,
-            lifespan="on",
-            loop="asyncio",
-            http="h11",
-            ws="none",
-            timeout_graceful_shutdown=5,
-        )
-        server = IOSServer(config)
-        _SERVER = server
-        asyncio.run(server.serve())
-        if not _READY.is_set() and not _SERVER_ERROR:
-            _SERVER_ERROR = "FCCサーバーが起動前に終了しました。"
+                async def shutdown(self, sockets=None) -> None:
+                    app.runtime.begin_shutdown()
+                    await super().shutdown(sockets)
+
+                async def serve(self, sockets=None) -> None:
+                    try:
+                        await super().serve(sockets)
+                    finally:
+                        app.runtime.begin_shutdown()
+                        await app.runtime.close()
+
+            config = Config(
+                app,
+                host="127.0.0.1",
+                port=settings.port,
+                log_config=None,
+                access_log=False,
+                lifespan="on",
+                loop="asyncio",
+                http="h11",
+                ws="none",
+                timeout_graceful_shutdown=5,
+            )
+            server = IOSServer(config)
+            _SERVER = server
+            asyncio.run(server.serve())
+            if _RESTART_REQUESTED.is_set():
+                continue
+            if not _READY.is_set() and not _SERVER_ERROR:
+                _SERVER_ERROR = "FCCサーバーが起動前に終了しました。"
+            break
     except BaseException:
         _SERVER_ERROR = traceback.format_exc()
     finally:
         _READY.set()
+
+
+def _request_restart() -> None:
+    _RESTART_REQUESTED.set()
+    server = _SERVER
+    if server is not None:
+        server.should_exit = True
 
 
 def start_server(timeout: float = 45.0) -> int:
@@ -101,6 +126,7 @@ def start_server(timeout: float = 45.0) -> int:
 
 def stop_server(timeout: float = 6.0) -> None:
     """Request graceful server shutdown when the app is terminating."""
+    _RESTART_REQUESTED.clear()
     server = _SERVER
     thread = _SERVER_THREAD
     if server is not None:
