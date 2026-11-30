@@ -46,6 +46,7 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Free Claude Code")
+            .environment(\.locale, Locale(identifier: "ja"))
         }
     }
 
@@ -60,7 +61,7 @@ struct ContentView: View {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    pythonStatus = "失敗: \\(error.localizedDescription)"
+                    pythonStatus = "失敗: \(error.localizedDescription)"
                     isStarting = false
                 }
             }
