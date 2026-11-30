@@ -29,6 +29,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_NAME: FCC
         INFOPLIST_KEY_CFBundleDisplayName: FCC
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.9"
         SWIFT_OBJC_BRIDGING_HEADER: FCCiOS/FCCiOS-Bridging-Header.h
