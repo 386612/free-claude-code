@@ -94,7 +94,9 @@ struct ContentView: View {
                     pythonStatus = "準備完了"
                     serverStatus = "起動中"
                 }
-                let port = runtime.startServer()
+                var serverError: NSError?
+                let port = runtime.startServer(&serverError)
+                if let serverError { throw serverError }
                 guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)/admin") else {
                     throw NSError(
                         domain: "FCCiOS",
