@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 @main
 struct FCCiOSApp: App {
@@ -11,60 +12,119 @@ struct FCCiOSApp: App {
 
 struct ContentView: View {
     @State private var pythonStatus = "未初期化"
+    @State private var serverStatus = "停止中"
     @State private var isStarting = false
+    @State private var adminURL: URL?
+    @State private var errorMessage: String?
+    private let runtime = FCCPythonRuntime()
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("実行環境") {
-                    LabeledContent("組み込み CPython", value: pythonStatus)
-                    Button {
-                        startPython()
-                    } label: {
-                        if isStarting {
-                            ProgressView()
-                        } else {
-                            Text("Python を初期化")
+            Group {
+                if let adminURL {
+                    AdminWebView(url: adminURL)
+                        .ignoresSafeArea(edges: .bottom)
+                } else {
+                    List {
+                        Section("実行環境") {
+                            LabeledContent("組み込み Python", value: pythonStatus)
+                            LabeledContent("FCC サーバー", value: serverStatus)
+                            Button {
+                                startFCC()
+                            } label: {
+                                HStack {
+                                    if isStarting {
+                                        ProgressView()
+                                    }
+                                    Text(isStarting ? "起動しています…" : "FCCを起動")
+                                }
+                            }
+                            .disabled(isStarting || serverStatus == "起動中")
+                        }
+
+                        if let errorMessage {
+                            Section("起動エラー") {
+                                Text(errorMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .textSelection(.enabled)
+                            }
+                        }
+
+                        Section("移植状況") {
+                            Label("iOSアプリ基盤", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Label("CPython 3.14.10", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Label("純Python依存パッケージ", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Label("FCC APIサーバー", systemImage: "hourglass")
+                            Label("管理画面の日本語化", systemImage: "clock")
+                            Label("iOS非対応機能の移植", systemImage: "clock")
+                        }
+
+                        Section {
+                            Text("サーバーはこのアプリ内で起動し、管理画面はローカル接続で表示します。初回起動には時間がかかる場合があります。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .disabled(isStarting || pythonStatus == "準備完了")
-                }
-
-                Section("移植の進捗") {
-                    Label("iOS アプリ基盤", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Label("CPython 3.14.10 の組み込み", systemImage: "hammer")
-                    Label("FCC サーバーの起動", systemImage: "clock")
-                    Label("管理画面の統合", systemImage: "clock")
-                    Label("iOS 対応プロバイダー", systemImage: "clock")
-                }
-
-                Section("現在のビルドについて") {
-                    Text("このビルドで確認できるのは、組み込み Python 実行環境の初期化までです。FCC の API サーバー、管理画面、プロバイダー機能はまだ起動しません。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Free Claude Code")
+            .navigationBarTitleDisplayMode(.inline)
             .environment(\.locale, Locale(identifier: "ja"))
         }
     }
 
-    private func startPython() {
+    private func startFCC() {
         isStarting = true
+        errorMessage = nil
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try FCCPythonRuntime().start()
+                try runtime.start()
                 DispatchQueue.main.async {
                     pythonStatus = "準備完了"
+                    serverStatus = "起動中"
+                }
+                let port = runtime.startServer()
+                guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)/admin") else {
+                    throw NSError(
+                        domain: "FCCiOS",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: "管理画面のURLを作成できません。"]
+                    )
+                }
+                DispatchQueue.main.async {
+                    serverStatus = "稼働中"
+                    adminURL = url
                     isStarting = false
                 }
             } catch {
                 DispatchQueue.main.async {
-                    pythonStatus = "失敗: \(error.localizedDescription)"
+                    serverStatus = "起動失敗"
+                    errorMessage = error.localizedDescription
                     isStarting = false
                 }
             }
+        }
+    }
+}
+
+struct AdminWebView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.allowsBackForwardNavigationGestures = true
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if webView.url != url {
+            webView.load(URLRequest(url: url))
         }
     }
 }
