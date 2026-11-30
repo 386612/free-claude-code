@@ -36,7 +36,7 @@ struct ContentView: View {
                                     if isStarting {
                                         ProgressView()
                                     }
-                                    Text(isStarting ? "起動しています…" : "FCCを起動")
+                                    Text(isStarting ? "起動しています…" : (serverStatus == "稼働中" ? "管理画面を開く" : "FCCを起動"))
                                 }
                             }
                             .disabled(isStarting || serverStatus == "起動中")
@@ -73,6 +73,13 @@ struct ContentView: View {
             }
             .navigationTitle("Free Claude Code")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if adminURL != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("ホーム") { adminURL = nil }
+                    }
+                }
+            }
             .environment(\.locale, Locale(identifier: "ja"))
         }
     }
