@@ -7,14 +7,42 @@ static wchar_t *FCCWideString(NSString *value) {
     return Py_DecodeLocale(value.UTF8String, NULL);
 }
 
+static NSError *FCCPythonNSError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"FCCPython"
+        code:code
+        userInfo:@{NSLocalizedDescriptionKey: message ?: @"Python runtime error"}];
+}
+
+static NSString *FCCCurrentPythonError(void) {
+    if (!PyErr_Occurred()) return @"Python側でエラーが発生しました。";
+    PyObject *type = NULL;
+    PyObject *value = NULL;
+    PyObject *traceback = NULL;
+    PyErr_Fetch(&type, &value, &traceback);
+    PyErr_NormalizeException(&type, &value, &traceback);
+    PyObject *description = value ? PyObject_Str(value) : NULL;
+    const char *utf8 = description ? PyUnicode_AsUTF8(description) : NULL;
+    NSString *message = utf8 ? [NSString stringWithUTF8String:utf8] : @"Python側でエラーが発生しました。";
+    Py_XDECREF(description);
+    Py_XDECREF(type);
+    Py_XDECREF(value);
+    Py_XDECREF(traceback);
+    return message;
+}
+
 @implementation FCCPythonRuntime
 
 - (BOOL)start:(NSError **)error {
     @synchronized ([FCCPythonRuntime class]) {
-        if (FCCPythonStarted || Py_IsInitialized()) {
-            FCCPythonStarted = YES;
-            return YES;
+        if (FCCPythonStarted) return YES;
+        if (Py_IsInitialized()) {
+            if (error) *error = FCCPythonNSError(1, @"Pythonは初期化済みですが、FCCの実行環境が不完全です。");
+            return NO;
         }
+
+        NSString *homeDirectory = NSHomeDirectory();
+        setenv("HOME", homeDirectory.UTF8String, 1);
+        setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
 
         PyStatus status;
         PyPreConfig preconfig;
@@ -22,9 +50,8 @@ static wchar_t *FCCWideString(NSString *value) {
         preconfig.utf8_mode = 1;
         status = Py_PreInitialize(&preconfig);
         if (PyStatus_Exception(status)) {
-            if (error) *error = [NSError errorWithDomain:@"FCCPython"
-                code:1 userInfo:@{NSLocalizedDescriptionKey:
-                    [NSString stringWithUTF8String:status.err_msg ?: "Python pre-initialization failed"]}];
+            if (error) *error = FCCPythonNSError(2,
+                [NSString stringWithUTF8String:status.err_msg ?: "Pythonの事前初期化に失敗しました。"]);
             return NO;
         }
 
@@ -36,7 +63,7 @@ static wchar_t *FCCWideString(NSString *value) {
 
         PyConfig config;
         PyConfig_InitIsolatedConfig(&config);
-        config.install_signal_handlers = 1;
+        config.install_signal_handlers = 0;
         config.use_environment = 0;
         config.write_bytecode = 0;
         config.buffered_stdio = 0;
@@ -48,8 +75,7 @@ static wchar_t *FCCWideString(NSString *value) {
             if (home) PyMem_RawFree(home);
             if (program) PyMem_RawFree(program);
             PyConfig_Clear(&config);
-            if (error) *error = [NSError errorWithDomain:@"FCCPython" code:2
-                userInfo:@{NSLocalizedDescriptionKey: @"Unable to prepare Python paths"}];
+            if (error) *error = FCCPythonNSError(3, @"Pythonのパスを設定できません。");
             return NO;
         }
 
@@ -65,7 +91,7 @@ static wchar_t *FCCWideString(NSString *value) {
             for (NSString *path in @[versionPath, dynloadPath, packagesPath]) {
                 wchar_t *widePath = FCCWideString(path);
                 if (!widePath) {
-                    status = PyStatus_Error("Unable to decode Python module path");
+                    status = PyStatus_Error("Pythonモジュールのパスを読み取れません。");
                     break;
                 }
                 status = PyWideStringList_Append(&config.module_search_paths, widePath);
@@ -74,34 +100,75 @@ static wchar_t *FCCWideString(NSString *value) {
             }
         }
 
-        if (!PyStatus_Exception(status)) {
-            status = Py_InitializeFromConfig(&config);
-        }
+        if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
         PyConfig_Clear(&config);
 
         if (PyStatus_Exception(status)) {
-            if (error) *error = [NSError errorWithDomain:@"FCCPython"
-                code:3 userInfo:@{NSLocalizedDescriptionKey:
-                    [NSString stringWithUTF8String:status.err_msg ?: "Python initialization failed"]}];
+            if (error) *error = FCCPythonNSError(4,
+                [NSString stringWithUTF8String:status.err_msg ?: "Pythonの初期化に失敗しました。"]);
             return NO;
         }
 
         int result = PyRun_SimpleString(
-            "import sys\n"
-            "sys.dont_write_bytecode = True\n"
-            "import pydantic_core\n"
-            "import pydantic_core._pydantic_core\n"
-            "print('FCC embedded CPython', sys.version)\n"
-            "print('pydantic-core', pydantic_core.__version__)\n"
+            "import sys\\n"
+            "sys.dont_write_bytecode = True\\n"
+            "import pydantic_core\\n"
+            "import pydantic_core._pydantic_core\\n"
+            "import fastapi\\n"
+            "import uvicorn\\n"
+            "import fcc_ios_runtime\\n"
+            "print('FCC embedded CPython', sys.version)\\n"
+            "print('pydantic-core', pydantic_core.__version__)\\n"
+            "print('FastAPI', fastapi.__version__)\\n"
         );
         if (result != 0) {
-            if (error) *error = [NSError errorWithDomain:@"FCCPython" code:4
-                userInfo:@{NSLocalizedDescriptionKey: @"Python initialized but native dependency check failed"}];
+            NSString *message = FCCCurrentPythonError();
+            if (error) *error = FCCPythonNSError(5, message);
+            PyErr_Clear();
+            PyEval_SaveThread();
             return NO;
         }
 
         FCCPythonStarted = YES;
+        PyEval_SaveThread();
         return YES;
     }
+}
+
+- (NSInteger)startServer:(NSError **)error {
+    if (!FCCPythonStarted || !Py_IsInitialized()) {
+        if (error) *error = FCCPythonNSError(6, @"先にPython実行環境を初期化してください。");
+        return 0;
+    }
+
+    PyGILState_STATE gil = PyGILState_Ensure();
+    PyObject *module = PyImport_ImportModule("fcc_ios_runtime");
+    PyObject *function = module ? PyObject_GetAttrString(module, "start_server") : NULL;
+    PyObject *result = function ? PyObject_CallNoArgs(function) : NULL;
+    NSInteger port = 0;
+    if (result && PyLong_Check(result)) {
+        port = (NSInteger)PyLong_AsLong(result);
+    } else if (error) {
+        *error = FCCPythonNSError(7, FCCCurrentPythonError());
+    }
+    Py_XDECREF(result);
+    Py_XDECREF(function);
+    Py_XDECREF(module);
+    if (PyErr_Occurred()) PyErr_Clear();
+    PyGILState_Release(gil);
+    return port;
+}
+
+- (void)stopServer {
+    if (!FCCPythonStarted || !Py_IsInitialized()) return;
+    PyGILState_STATE gil = PyGILState_Ensure();
+    PyObject *module = PyImport_ImportModule("fcc_ios_runtime");
+    PyObject *function = module ? PyObject_GetAttrString(module, "stop_server") : NULL;
+    PyObject *result = function ? PyObject_CallNoArgs(function) : NULL;
+    Py_XDECREF(result);
+    Py_XDECREF(function);
+    Py_XDECREF(module);
+    if (PyErr_Occurred()) PyErr_Clear();
+    PyGILState_Release(gil);
 }
 @end
