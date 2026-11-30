@@ -75,7 +75,7 @@ def _serve() -> None:
 
 def start_server(timeout: float = 45.0) -> int:
     """Start FCC once and return its loopback HTTP port after readiness."""
-    global _SERVER_THREAD
+    global _SERVER_THREAD, _SERVER_ERROR
 
     with _LOCK:
         if _SERVER is not None and _SERVER.started and not _SERVER.should_exit:
