@@ -96,7 +96,7 @@ jobs:
           requirements = set()
           for package in lock.get("package", []):
               if any(
-                  wheel.get("name", "").endswith(
+                  wheel.get("url", "").rsplit("/", 1)[-1].endswith(
                       ("-py3-none-any.whl", "-py2.py3-none-any.whl")
                   )
                   for wheel in package.get("wheels", [])
