@@ -150,6 +150,16 @@ struct AdminWebView: UIViewRepresentable {
     (() => {
       const translations = [
         ["Checking account status", "アカウント状態を確認中"],
+        ["Usage limits", "使用上限"],
+        ["Provider status", "プロバイダー状態"],
+        ["Not available", "利用不可"],
+        ["Available", "利用可能"],
+        ["Network", "ネットワーク"],
+        ["Proxy", "プロキシ"],
+        ["Timeout", "タイムアウト"],
+        ["Rate limit", "レート制限"],
+        ["Local model", "ローカルモデル"],
+        ["Remote model", "リモートモデル"],
         ["Connected Accounts", "接続済みアカウント"],
         ["Keyboard shortcuts", "キーボードショートカット"],
         ["Custom providers", "カスタムプロバイダー"],
@@ -252,7 +262,8 @@ struct AdminWebView: UIViewRepresentable {
       const translate = (value) => {
         let result = value;
         for (const [english, japanese] of translations) {
-          result = result.replaceAll(english, japanese);
+          const pattern = new RegExp(english, "gi");
+          result = result.replace(pattern, japanese);
         }
         return result;
       };
