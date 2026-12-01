@@ -369,6 +369,9 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
         for url in scopedFolders.values {
             url.stopAccessingSecurityScopedResource()
         }
+        for url in scopedFiles {
+            url.stopAccessingSecurityScopedResource()
+        }
     }
 
     func userContentController(
@@ -400,6 +403,14 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let completion = openPanelCompletion {
+            openPanelCompletion = nil
+            for url in urls where url.startAccessingSecurityScopedResource() {
+                scopedFiles.append(url)
+            }
+            completion(urls)
+            return
+        }
         guard let url = urls.first else {
             finish(path: nil)
             return
@@ -416,7 +427,12 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finish(path: nil)
+        if let completion = openPanelCompletion {
+            openPanelCompletion = nil
+            completion(nil)
+        } else {
+            finish(path: nil)
+        }
     }
 
     private func finish(path: String? = nil, error: String? = nil) {
@@ -453,43 +469,10 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
             forOpeningContentTypes: [.item],
             asCopy: false
         )
-        let delegate = OpenPanelDelegate(completion: completionHandler)
-        objc_setAssociatedObject(picker, &AssociatedKeys.openPanelDelegate, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        picker.delegate = delegate
+        openPanelCompletion = completionHandler
+        picker.delegate = self
         picker.allowsMultipleSelection = parameters.allowsMultipleSelection
         topViewController(from: webView)?.present(picker, animated: true)
-    }
-
-    private enum AssociatedKeys {
-        static var openPanelDelegate = "fccOpenPanelDelegate"
-    }
-}
-
-private final class OpenPanelDelegate: NSObject, UIDocumentPickerDelegate {
-    private let completion: ([URL]?) -> Void
-    private var scopedURLs: [URL] = []
-
-    init(completion: @escaping ([URL]?) -> Void) {
-        self.completion = completion
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        for url in urls {
-            if url.startAccessingSecurityScopedResource() {
-                scopedURLs.append(url)
-            }
-        }
-        completion(urls)
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        completion(nil)
-    }
-
-    deinit {
-        for url in scopedURLs {
-            url.stopAccessingSecurityScopedResource()
-        }
     }
 }
 
