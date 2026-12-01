@@ -121,7 +121,11 @@ struct ContentView: View {
                 LabeledContent("組み込み Python", value: pythonStatus)
                 LabeledContent("FCC サーバー", value: serverStatus)
                 Button {
-                    startFCC()
+                    if serverStatus == "稼働中" {
+                        selectedTab = .web
+                    } else {
+                        startFCC()
+                    }
                 } label: {
                     HStack {
                         if isStarting {
@@ -184,7 +188,7 @@ struct ContentView: View {
                 var serverError: NSError?
                 let port = runtime.startServer(error: &serverError)
                 if let serverError { throw serverError }
-                guard port > 0, let url = URL(string: "http://127.0.0.1:\\(port)/admin") else {
+                guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)/admin") else {
                     throw NSError(
                         domain: "FCCiOS",
                         code: 1,
