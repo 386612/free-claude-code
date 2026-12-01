@@ -776,9 +776,9 @@
           context.setBusy(true);
           context.message("");
           try {
-            const nativePicker = window.webkit?.messageHandlers?.fccFolderPicker;
+            const nativePicker = window.__fccNativePickFolder;
             const result = nativePicker
-              ? await nativePicker.postMessage({ initial_path: initial || null })
+              ? await nativePicker(initial || null)
               : await api(`${base}/folder-picker`, {
                   method: "POST",
                   body: JSON.stringify({ initial_path: initial || null }),

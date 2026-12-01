@@ -147,10 +147,13 @@ struct AdminWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         let contentController = WKUserContentController()
-        contentController.addScriptMessageHandler(
-            context.coordinator,
-            contentWorld: .page,
-            name: "fccFolderPicker"
+        contentController.add(context.coordinator, name: "fccFolderPicker")
+        contentController.addUserScript(
+            WKUserScript(
+                source: Self.folderPickerBridgeScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            )
         )
         contentController.addUserScript(
             WKUserScript(
@@ -176,13 +179,36 @@ struct AdminWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: FolderPickerCoordinator) {
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: "fccFolderPicker",
-            contentWorld: .page
-        )
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "fccFolderPicker")
         webView.uiDelegate = nil
         coordinator.webView = nil
     }
+
+    private static let folderPickerBridgeScript = #"""
+    (() => {
+      const pending = new Map();
+      window.__fccResolveFolderPicker = (id, result) => {
+        const callbacks = pending.get(id);
+        if (!callbacks) return;
+        pending.delete(id);
+        if (result?.error) callbacks.reject(new Error(result.error));
+        else callbacks.resolve(result);
+      };
+      window.__fccNativePickFolder = (initialPath) => new Promise((resolve, reject) => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        pending.set(id, { resolve, reject });
+        try {
+          window.webkit.messageHandlers.fccFolderPicker.postMessage({
+            id,
+            initial_path: initialPath || null
+          });
+        } catch (error) {
+          pending.delete(id);
+          reject(error);
+        }
+      });
+    })();
+    """#
 
     private static let japaneseLocalizationScript = #"""
     (() => {
@@ -360,9 +386,9 @@ struct AdminWebView: UIViewRepresentable {
 }
 
 
-final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate, WKUIDelegate {
+final class FolderPickerCoordinator: NSObject, WKScriptMessageHandler, UIDocumentPickerDelegate, WKUIDelegate {
     weak var webView: WKWebView?
-    private var pendingReply: ((Any?, String?) -> Void)?
+    private var pendingRequestID: String?
     private var openPanelCompletion: (([URL]?) -> Void)?
     private var scopedFolders: [String: URL] = [:]
     private var scopedFiles: [URL] = []
@@ -378,23 +404,21 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
 
     func userContentController(
         _ userContentController: WKUserContentController,
-        didReceive message: WKScriptMessage,
-        replyHandler: @escaping (Any?, String?) -> Void
+        didReceive message: WKScriptMessage
     ) {
-        guard message.name == "fccFolderPicker" else {
-            replyHandler(nil, "Unsupported file picker request.")
-            return
-        }
-        guard pendingReply == nil else {
-            replyHandler(nil, "A folder picker is already open.")
+        guard message.name == "fccFolderPicker",
+              let body = message.body as? [String: Any],
+              let requestID = body["id"] as? String else { return }
+        guard pendingRequestID == nil else {
+            resolve(requestID, result: ["error": "A folder picker is already open."])
             return
         }
         guard let webView, let presenter = topViewController(from: webView) else {
-            replyHandler(nil, "The iOS folder picker is unavailable.")
+            resolve(requestID, result: ["error": "The iOS folder picker is unavailable."])
             return
         }
 
-        pendingReply = replyHandler
+        pendingRequestID = requestID
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: [.folder],
             asCopy: false
@@ -438,13 +462,24 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
     }
 
     private func finish(path: String? = nil, error: String? = nil) {
-        guard let reply = pendingReply else { return }
-        pendingReply = nil
+        guard let requestID = pendingRequestID else { return }
+        pendingRequestID = nil
+        var result: [String: Any] = ["path": path as Any? ?? NSNull()]
         if let error {
-            reply(nil, error)
-        } else {
-            reply(["path": path as Any? ?? NSNull()], nil)
+            result = ["error": error]
         }
+        resolve(requestID, result: result)
+    }
+
+    private func resolve(_ requestID: String, result: [String: Any]) {
+        guard
+            let idData = try? JSONSerialization.data(withJSONObject: [requestID]),
+            let idJSON = String(data: idData, encoding: .utf8),
+            let resultData = try? JSONSerialization.data(withJSONObject: result),
+            let resultJSON = String(data: resultData, encoding: .utf8)
+        else { return }
+        let idLiteral = String(idJSON.dropFirst().dropLast())
+        webView?.evaluateJavaScript("window.__fccResolveFolderPicker?.(\(idLiteral), \(resultJSON));")
     }
 
     private func topViewController(from view: UIView) -> UIViewController? {
@@ -461,6 +496,7 @@ final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, 
         return controller
     }
 
+    @available(iOS 18.4, *)
     func webView(
         _ webView: WKWebView,
         runOpenPanelWith parameters: WKOpenPanelParameters,
