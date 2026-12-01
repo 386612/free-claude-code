@@ -9,6 +9,13 @@ on:
       - "ios/**"
       - "src/free_claude_code/**"
       - ".github/workflows/ios-ipa.yml"
+  pull_request:
+    branches:
+      - ios-port
+    paths:
+      - "ios/**"
+      - "src/free_claude_code/**"
+      - ".github/workflows/ios-ipa.yml"
 
 concurrency:
   group: fcc-ios-ipa-${{ github.ref }}
