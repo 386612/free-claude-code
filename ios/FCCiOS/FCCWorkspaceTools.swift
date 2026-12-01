@@ -85,7 +85,7 @@ enum FCCWorkspaceTools {
             )
             let names = try entries
                 .filter { ![".git", "node_modules", ".venv", "__pycache__"].contains($0.lastPathComponent) }
-                .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true }
+                .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 .prefix(200)
                 .map { url -> String in
@@ -98,9 +98,12 @@ enum FCCWorkspaceTools {
             guard let path = arguments["path"] as? String else {
                 throw toolError("path is required")
             }
+            guard !isSensitivePath(path) else {
+                throw toolError("機密情報を含む可能性があるファイルは読み取れません: \\(path)")
+            }
             let file = try resolve(path, in: workspace)
-            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values.isRegularFile == true else {
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink == false else {
                 throw toolError("通常ファイルではありません: \(path)")
             }
             guard (values.fileSize ?? 0) <= 1_000_000 else {
@@ -120,6 +123,9 @@ enum FCCWorkspaceTools {
             guard content.utf8.count <= 262_144 else {
                 throw toolError("書き込み内容が大きすぎます（上限256 KB）。")
             }
+            guard !isSensitivePath(path) else {
+                throw toolError("機密情報を含む可能性があるファイルへの書き込みは許可されていません: \\(path)")
+            }
             let file = try resolve(path, in: workspace)
             let parent = file.deletingLastPathComponent()
             var isDirectory: ObjCBool = false
@@ -137,28 +143,31 @@ enum FCCWorkspaceTools {
             guard let query = arguments["query"] as? String, !query.isEmpty else {
                 throw toolError("query is required")
             }
+            let root = workspace.resolvingSymlinksInPath().standardizedFileURL
             let enumerator = FileManager.default.enumerator(
-                at: workspace,
+                at: root,
                 includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             )
             var matches: [String] = []
             var inspected = 0
             while let file = enumerator?.nextObject() as? URL, inspected < 300, matches.count < 80 {
-                if [".git", "node_modules", ".venv", "__pycache__"].contains(file.lastPathComponent) {
+                if [".git", "node_modules", ".venv", "__pycache__", ".ssh"].contains(file.lastPathComponent) {
                     enumerator?.skipDescendants()
                     continue
                 }
                 let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
-                guard values?.isRegularFile == true,
-                      values?.isSymbolicLink != true,
+                let relativePath = file.path.replacingOccurrences(of: root.path + "/", with: "")
+                guard !isSensitivePath(relativePath),
+                      values?.isRegularFile == true,
+                      values?.isSymbolicLink == false,
                       (values?.fileSize ?? 0) <= 1_000_000 else {
                     continue
                 }
                 inspected += 1
                 guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
                 for (index, line) in text.components(separatedBy: .newlines).enumerated() where line.localizedCaseInsensitiveContains(query) {
-                    let relative = file.path.replacingOccurrences(of: workspace.standardizedFileURL.path + "/", with: "")
+                    let relative = file.path.replacingOccurrences(of: root.path + "/", with: "")
                     matches.append("\(relative):\(index + 1): \(line.prefix(240))")
                     if matches.count >= 80 { break }
                 }
@@ -168,6 +177,23 @@ enum FCCWorkspaceTools {
         default:
             throw toolError("Unsupported workspace tool: \(name)")
         }
+    }
+
+    private static func isSensitivePath(_ path: String) -> Bool {
+        let components = path.split(separator: "/").map { $0.lowercased() }
+        let blockedDirectories: Set<String> = [".git", ".ssh", ".aws", ".azure"]
+        if components.contains(where: { blockedDirectories.contains($0) }) {
+            return true
+        }
+        guard let name = components.last else { return false }
+        if name == ".env" || (name.hasPrefix(".env.") && name != ".env.example") {
+            return true
+        }
+        let blockedSuffixes = [".pem", ".key", ".p12", ".pfx", ".mobileprovision"]
+        if blockedSuffixes.contains(where: { name.hasSuffix($0) }) {
+            return true
+        }
+        return [".netrc", ".npmrc", ".pypirc", "credentials.json", "id_rsa", "id_ed25519", ".git-credentials"].contains(name)
     }
 
     private static func resolve(_ relativePath: String, in workspace: URL) throws -> URL {
