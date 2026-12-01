@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-enum FCCAgentKind {
+enum FCCAgentKind: Equatable {
     case claude
     case codex
 
