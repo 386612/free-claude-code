@@ -237,23 +237,25 @@ static NSString *FCCCurrentPythonError(void) {
         if (FCCConsoleGlobals) {
             PyDict_SetItemString(FCCConsoleGlobals, "__builtins__", PyEval_GetBuiltins());
             const char *bootstrap =
-                "import ast, contextlib, io, traceback\\n"
-                "def _fcc_console_execute(source):\\n"
-                "    output = io.StringIO()\\n"
-                "    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):\\n"
-                "        try:\\n"
-                "            tree = ast.parse(source, filename='<fcc-console>', mode='exec')\\n"
-                "            if tree.body and isinstance(tree.body[-1], ast.Expr):\\n"
-                "                last = tree.body.pop()\\n"
-                "                if tree.body:\\n"
-                "                    exec(compile(ast.Module(body=tree.body, type_ignores=[]), '<fcc-console>', 'exec'), globals(), globals())\\n"
-                "                value = eval(compile(ast.Expression(last.value), '<fcc-console>', 'eval'), globals(), globals())\\n"
-                "                if value is not None: print(repr(value))\\n"
-                "            else:\\n"
-                "                exec(compile(tree, '<fcc-console>', 'exec'), globals(), globals())\\n"
-                "        except BaseException:\\n"
-                "            traceback.print_exc()\\n"
-                "    return output.getvalue()\\n";
+                "import ast, contextlib, os, traceback\n"
+                "def _fcc_console_execute(source):\n"
+                "    path = os.path.join(os.path.expanduser('~'), '.fcc', 'logs', 'console-output.txt')\n"
+                "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+                "    with open(path, 'w', encoding='utf-8', buffering=1) as output:\n"
+                "        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):\n"
+                "            try:\n"
+                "                tree = ast.parse(source, filename='<fcc-console>', mode='exec')\n"
+                "                if tree.body and isinstance(tree.body[-1], ast.Expr):\n"
+                "                    last = tree.body.pop()\n"
+                "                    if tree.body:\n"
+                "                        exec(compile(ast.Module(body=tree.body, type_ignores=[]), '<fcc-console>', 'exec'), globals(), globals())\n"
+                "                    value = eval(compile(ast.Expression(last.value), '<fcc-console>', 'eval'), globals(), globals())\n"
+                "                    if value is not None: print(repr(value))\n"
+                "                else:\n"
+                "                    exec(compile(tree, '<fcc-console>', 'exec'), globals(), globals())\n"
+                "            except BaseException:\n"
+                "                traceback.print_exc()\n"
+                "            output.flush()\n";
             PyObject *bootstrapResult = PyRun_String(bootstrap, Py_file_input, FCCConsoleGlobals, FCCConsoleGlobals);
             Py_XDECREF(bootstrapResult);
         }
@@ -262,18 +264,19 @@ static NSString *FCCCurrentPythonError(void) {
     PyObject *function = FCCConsoleGlobals ? PyDict_GetItemString(FCCConsoleGlobals, "_fcc_console_execute") : NULL;
     PyObject *argument = PyUnicode_FromString(source.UTF8String ?: "");
     PyObject *result = (function && argument) ? PyObject_CallFunctionObjArgs(function, argument, NULL) : NULL;
-    NSString *output = @"";
-    if (result && PyUnicode_Check(result)) {
-        const char *utf8 = PyUnicode_AsUTF8(result);
-        if (utf8) output = [NSString stringWithUTF8String:utf8] ?: @"";
-    } else if (error) {
-        *error = FCCPythonNSError(9, FCCCurrentPythonError());
-    }
+    NSString *output = [self readConsoleOutput];
+    if (!result && error) *error = FCCPythonNSError(9, FCCCurrentPythonError());
     Py_XDECREF(result);
     Py_XDECREF(argument);
     if (PyErr_Occurred()) PyErr_Clear();
     PyGILState_Release(gil);
-    return output;
+    return output ?: @"";
+}
+
+- (NSString *)readConsoleOutput {
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@".fcc/logs/console-output.txt"];
+    NSString *output = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    return output ?: @"";
 }
 
 @end
