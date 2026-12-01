@@ -181,6 +181,24 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             archive
 
+      - name: Verify and stage embedded Python packages
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/FCCiOS.xcarchive/Products/Applications/FCC.app"
+          SOURCE_PACKAGES="$GITHUB_WORKSPACE/ios/python-packages"
+          test -d "$APP_PATH"
+          test -f "$SOURCE_PACKAGES/pydantic_core/__init__.py"
+          test -f "$SOURCE_PACKAGES/pydantic_core/_pydantic_core.so"
+          # Use a deterministic bundle-root location regardless of XcodeGen resource placement.
+          mkdir -p "$APP_PATH/python-packages"
+          ditto "$SOURCE_PACKAGES" "$APP_PATH/python-packages"
+          test -f "$APP_PATH/python-packages/pydantic_core/__init__.py"
+          test -f "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so"
+          lipo "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so" -verify_arch arm64
+          echo "Verified bundled pydantic_core:"
+          ls -l "$APP_PATH/python-packages/pydantic_core/"
+          find "$APP_PATH" -maxdepth 3 -type d -name python-packages -print
+
       - name: Package unsigned IPA
         run: |
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
