@@ -24,7 +24,6 @@ def _prepare_environment() -> None:
     (config / "auth").mkdir(parents=True, exist_ok=True)
     (config / "code").mkdir(parents=True, exist_ok=True)
     os.environ["HOST"] = "127.0.0.1"
-    os.environ.setdefault("PORT", "18082")
     os.environ["FCC_OPEN_BROWSER"] = "0"
     os.environ["LOG_FILE"] = str(config / "logs" / "server.log")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
