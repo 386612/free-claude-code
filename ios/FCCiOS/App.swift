@@ -168,7 +168,8 @@ struct ContentView: View {
                 Label("純Python依存パッケージ", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                 Label("FCC APIサーバー（実機確認待ち）", systemImage: "hourglass")
-                Label("iOS用Claude/Codexエージェント実行基盤", systemImage: "clock")
+                Label("Claude/Codex APIエージェント（実機確認待ち）", systemImage: "hourglass")
+                Label("任意シェル・CLI実行（未対応）", systemImage: "clock")
             }
 
             Section {
