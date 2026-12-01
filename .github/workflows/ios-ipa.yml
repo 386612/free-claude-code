@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ipa:
@@ -158,5 +158,37 @@ jobs:
           path: FCC-iOS-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: "FCC iOS ビルド ${{ github.run_number }}（未署名IPA）"
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          files: FCC-iOS-unsigned.ipa
+          body: |
+            ## Free Claude Code for iOS
+
+            **未署名IPA**を公開します。インストールには利用環境に応じた署名・サイドロードが必要です。
+
+            ### このビルドの要点
+            - CPython 3.14.10を組み込んだiOSアプリ
+            - FCCのPythonソースと対応依存パッケージを同梱
+            - iOS arm64向け・未署名IPA
+            - 管理画面は日本語の基本表示に対応
+
+            ### ビルド情報
+            - ビルド番号: ${{ github.run_number }}
+            - コミット: ${{ github.sha }}
+            - ワークフロー: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            ### 注意事項
+            - このリリースは実機での全機能動作を保証するものではありません。
+            - FCCサーバーの起動、CLI連携、フォルダー選択などには未対応・検証待ちの機能があります。
+            - 署名済みアプリではありません。
 
 # Manual build trigger: refresh the unsigned iOS IPA after the latest runtime fixes.
