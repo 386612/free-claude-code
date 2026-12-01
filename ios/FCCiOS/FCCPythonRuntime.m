@@ -89,7 +89,21 @@ static NSString *FCCCurrentPythonError(void) {
         NSString *pythonHome = [bundle stringByAppendingPathComponent:@"python"];
         NSString *versionPath = [pythonHome stringByAppendingPathComponent:@"lib/python3.14"];
         NSString *dynloadPath = [versionPath stringByAppendingPathComponent:@"lib-dynload"];
-        NSString *packagesPath = [bundle stringByAppendingPathComponent:@"python-packages"];
+        // Resolve bundled Python packages from the app resource directory, with layout fallbacks.
+        NSString *resourceRoot = NSBundle.mainBundle.resourcePath ?: bundle;
+        NSArray<NSString *> *packageSearchPaths = @[
+            [resourceRoot stringByAppendingPathComponent:@"python-packages"],
+            [bundle stringByAppendingPathComponent:@"python-packages"],
+            [[bundle stringByAppendingPathComponent:@"Resources"] stringByAppendingPathComponent:@"python-packages"]
+        ];
+        NSString *packagesPath = packageSearchPaths.firstObject;
+        for (NSString *candidate in packageSearchPaths) {
+            BOOL isDirectory = NO;
+            if ([[NSFileManager defaultManager] fileExistsAtPath:candidate isDirectory:&isDirectory] && isDirectory) {
+                packagesPath = candidate;
+                break;
+            }
+        }
 
         PyConfig config;
         PyConfig_InitIsolatedConfig(&config);
@@ -118,7 +132,9 @@ static NSString *FCCCurrentPythonError(void) {
 
         if (!PyStatus_Exception(status)) {
             config.module_search_paths_set = 1;
-            for (NSString *path in @[versionPath, dynloadPath, packagesPath]) {
+            NSMutableArray<NSString *> *pythonPaths = [@[versionPath, dynloadPath] mutableCopy];
+            [pythonPaths addObjectsFromArray:packageSearchPaths];
+            for (NSString *path in pythonPaths) {
                 wchar_t *widePath = FCCWideString(path);
                 if (!widePath) {
                     status = PyStatus_Error("Pythonモジュールのパスを読み取れません。");
