@@ -85,6 +85,7 @@ enum FCCWorkspaceTools {
             )
             let names = try entries
                 .filter { ![".git", "node_modules", ".venv", "__pycache__"].contains($0.lastPathComponent) }
+                .filter { !isSensitivePath($0.lastPathComponent) }
                 .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 .prefix(200)
