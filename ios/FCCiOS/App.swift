@@ -156,8 +156,8 @@ struct ContentView: View {
             Section("機能") {
                 Label("Web管理画面", systemImage: "globe")
                 Label("組み込みPythonターミナル", systemImage: "terminal")
-                Label("Claude Web", systemImage: "bubble.left.and.bubble.right")
-                Label("FCCコードセッション（Codex）", systemImage: "chevron.left.forwardslash.chevron.right")
+                Label("Claudeエージェント", systemImage: "bubble.left.and.bubble.right")
+                Label("Codexエージェント", systemImage: "chevron.left.forwardslash.chevron.right")
             }
 
             Section("移植状況") {
@@ -172,7 +172,7 @@ struct ContentView: View {
             }
 
             Section {
-                Text("FCCサーバーはアプリ内で起動します。ClaudeタブはClaude Webを表示し、CodexタブはFCCのコードセッション画面を表示します。iOS上でのCLI互換実行は別途対応が必要です。")
+                Text("FCCサーバーはアプリ内で起動します。ClaudeタブはMessages API、CodexタブはResponses APIを使い、選択した作業フォルダー内のファイルを操作します。ファイル変更には毎回承認が必要です。任意のシェルコマンド実行には未対応です。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
