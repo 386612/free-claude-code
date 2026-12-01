@@ -363,7 +363,9 @@ struct AdminWebView: UIViewRepresentable {
 final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate, WKUIDelegate {
     weak var webView: WKWebView?
     private var pendingReply: ((Any?, String?) -> Void)?
+    private var openPanelCompletion: (([URL]?) -> Void)?
     private var scopedFolders: [String: URL] = [:]
+    private var scopedFiles: [URL] = []
 
     deinit {
         for url in scopedFolders.values {
