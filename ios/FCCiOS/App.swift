@@ -252,7 +252,7 @@ struct AdminWebView: UIViewRepresentable {
       const translate = (value) => {
         let result = value;
         for (const [english, japanese] of translations) {
-          const pattern = new RegExp(english.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\          result = result.replaceAll(english, japanese);"), "gi");
+          const pattern = new RegExp(english, "gi");
           result = result.replace(pattern, japanese);
         }
         return result;
