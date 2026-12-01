@@ -428,7 +428,9 @@ struct PythonTerminalView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try runtime.start()
-                _ = try runtime.executePython(code)
+                var executionError: NSError?
+                _ = runtime.executePython(code, error: &executionError)
+                if let executionError { throw executionError }
                 DispatchQueue.main.async {
                     output = runtime.readConsoleOutput()
                     outputTimer?.invalidate()
