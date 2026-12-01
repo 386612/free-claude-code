@@ -117,8 +117,8 @@ enum FCCWorkspaceTools {
                   let content = arguments["content"] as? String else {
                 throw toolError("path and content are required")
             }
-            guard content.utf8.count <= 1_000_000 else {
-                throw toolError("書き込み内容が大きすぎます（上限1 MB）。")
+            guard content.utf8.count <= 262_144 else {
+                throw toolError("書き込み内容が大きすぎます（上限256 KB）。")
             }
             let file = try resolve(path, in: workspace)
             let parent = file.deletingLastPathComponent()
