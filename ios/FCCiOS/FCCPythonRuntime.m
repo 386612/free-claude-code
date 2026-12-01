@@ -40,13 +40,13 @@ static NSString *FCCCurrentPythonError(void) {
             // Re-run the imports instead of permanently blocking every retry.
             PyGILState_STATE gil = PyGILState_Ensure();
             int retryResult = PyRun_SimpleString(
-                "import sys\\n"
-                "sys.dont_write_bytecode = True\\n"
-                "import pydantic_core\\n"
-                "import pydantic_core._pydantic_core\\n"
-                "import fastapi\\n"
-                "import uvicorn\\n"
-                "import fcc_ios_runtime\\n"
+                "import sys\n"
+                "sys.dont_write_bytecode = True\n"
+                "import pydantic_core\n"
+                "import pydantic_core._pydantic_core\n"
+                "import fastapi\n"
+                "import uvicorn\n"
+                "import fcc_ios_runtime\n"
             );
             if (retryResult != 0) {
                 NSString *message = FCCCurrentPythonError();
