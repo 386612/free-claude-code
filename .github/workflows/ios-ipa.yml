@@ -158,3 +158,5 @@ jobs:
           path: FCC-iOS-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
+
+# Manual build trigger: refresh the unsigned iOS IPA after the latest runtime fixes.
