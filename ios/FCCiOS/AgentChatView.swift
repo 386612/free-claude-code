@@ -576,7 +576,7 @@ struct AgentChatView: View {
 
     private func selectWorkspace(_ url: URL) {
         releaseWorkspaceAccess()
-        workspaceURL = url.standardizedFileURL
+        workspaceURL = url
         workspaceHasAccess = url.startAccessingSecurityScopedResource()
         if !workspaceHasAccess && !FileManager.default.isReadableFile(atPath: url.path) {
             workspaceURL = nil
