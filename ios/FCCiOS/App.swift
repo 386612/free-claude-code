@@ -147,7 +147,7 @@ struct AdminWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         let contentController = WKUserContentController()
-        contentController.add(
+        contentController.addScriptMessageHandler(
             context.coordinator,
             contentWorld: .page,
             name: "fccFolderPicker"
