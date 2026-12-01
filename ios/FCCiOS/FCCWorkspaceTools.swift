@@ -72,6 +72,9 @@ enum FCCWorkspaceTools {
         switch name {
         case "list_files":
             let path = arguments["path"] as? String ?? ""
+            guard path.utf8.count <= 1024 else {
+                throw toolError("フォルダーパスが長すぎます。")
+            }
             guard !isSensitivePath(path) else {
                 throw toolError("機密情報を含む可能性があるフォルダーは一覧表示できません。")
             }
@@ -101,6 +104,9 @@ enum FCCWorkspaceTools {
             guard let path = arguments["path"] as? String else {
                 throw toolError("path is required")
             }
+            guard path.utf8.count <= 1024 else {
+                throw toolError("ファイルパスが長すぎます。")
+            }
             guard !isSensitivePath(path) else {
                 throw toolError("機密情報を含む可能性があるファイルは読み取れません: \\(path)")
             }
@@ -122,6 +128,9 @@ enum FCCWorkspaceTools {
             guard let path = arguments["path"] as? String,
                   let content = arguments["content"] as? String else {
                 throw toolError("path and content are required")
+            }
+            guard path.utf8.count <= 1024 else {
+                throw toolError("ファイルパスが長すぎます。")
             }
             guard content.utf8.count <= 262_144 else {
                 throw toolError("書き込み内容が大きすぎます（上限256 KB）。")
@@ -146,6 +155,9 @@ enum FCCWorkspaceTools {
             guard let query = arguments["query"] as? String, !query.isEmpty else {
                 throw toolError("query is required")
             }
+            guard query.utf8.count <= 256 else {
+                throw toolError("検索語が長すぎます（上限256 bytes）。")
+            }
             let root = workspace.resolvingSymlinksInPath().standardizedFileURL
             let enumerator = FileManager.default.enumerator(
                 at: root,
@@ -154,7 +166,11 @@ enum FCCWorkspaceTools {
             )
             var matches: [String] = []
             var inspected = 0
-            while let file = enumerator?.nextObject() as? URL, inspected < 300, matches.count < 80 {
+            var visited = 0
+            var totalBytes = 0
+            while let file = enumerator?.nextObject() as? URL,
+                  visited < 2_000, inspected < 300, matches.count < 80 {
+                visited += 1
                 if [".git", "node_modules", ".venv", "__pycache__", ".ssh"].contains(file.lastPathComponent) {
                     enumerator?.skipDescendants()
                     continue
@@ -165,11 +181,14 @@ enum FCCWorkspaceTools {
                     continue
                 }
                 let values = try? safeFile.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                let fileSize = values?.fileSize ?? 0
                 guard values?.isRegularFile == true,
-                      (values?.fileSize ?? 0) <= 1_000_000 else {
+                      fileSize <= 1_000_000,
+                      totalBytes + fileSize <= 20_000_000 else {
                     continue
                 }
                 inspected += 1
+                totalBytes += fileSize
                 guard let text = try? String(contentsOf: safeFile, encoding: .utf8) else { continue }
                 for (index, line) in text.components(separatedBy: .newlines).enumerated() where line.localizedCaseInsensitiveContains(query) {
                     let relative = file.path.replacingOccurrences(of: root.path + "/", with: "")
