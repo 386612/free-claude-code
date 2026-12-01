@@ -526,6 +526,10 @@ struct AgentChatView: View {
 
     @MainActor
     private func executeTool(name: String, arguments: [String: Any]) async -> String {
+        guard let workspaceURL,
+              workspaceHasAccess || FileManager.default.isReadableFile(atPath: workspaceURL.path) else {
+            return "Workspace access is not active. Ask the user to reselect the folder before using file tools."
+        }
         do {
             return try await FCCWorkspaceTools.execute(
                 name: name,
