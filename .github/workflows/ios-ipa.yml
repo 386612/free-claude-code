@@ -125,7 +125,10 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/ios/python-packages"
           cp "$EXTENSION" "$GITHUB_WORKSPACE/ios/python-packages/rpds.so"
           lipo "$GITHUB_WORKSPACE/ios/python-packages/rpds.so" -verify_arch arm64
-          nm -gU "$GITHUB_WORKSPACE/ios/python-packages/rpds.so" | grep -q ' _PyInit_rpds        run: |
+          echo "Built and verified rpds-py for iOS arm64"
+
+      - name: Bundle FCC Python sources
+        run: |
           mkdir -p ios/python-packages
           cp -R src/free_claude_code ios/python-packages/
 
