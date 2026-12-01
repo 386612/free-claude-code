@@ -340,7 +340,7 @@ struct AdminWebView: UIViewRepresentable {
 struct PythonTerminalView: View {
     let runtime: FCCPythonRuntime
 
-    @State private var source = "print('Hello, FCC')\\n\\n# 変数は次の実行でも保持されます\\nvalue = 6 * 7\\nvalue"
+    @State private var source = "print('Hello, FCC')\n\n# 変数は次の実行でも保持されます\nvalue = 6 * 7\nvalue"
     @State private var output = ""
     @State private var isRunning = false
     @State private var outputTimer: Timer?
@@ -441,7 +441,7 @@ struct PythonTerminalView: View {
                 DispatchQueue.main.async {
                     output = runtime.readConsoleOutput()
                     if !output.isEmpty { output += "\n" }
-                    output += "実行エラー: \\(error.localizedDescription)"
+                    output += "実行エラー: \(error.localizedDescription)"
                     outputTimer?.invalidate()
                     outputTimer = nil
                     isRunning = false
