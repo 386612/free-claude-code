@@ -2,25 +2,10 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - ios-port
-    paths:
-      - "ios/**"
-      - "src/free_claude_code/**"
-      - ".github/workflows/ios-ipa.yml"
-  pull_request:
-    branches:
-      - main
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - ready_for_review
 
 concurrency:
   group: fcc-ios-ipa-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
