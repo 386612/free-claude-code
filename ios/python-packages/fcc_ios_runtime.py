@@ -29,6 +29,16 @@ def _prepare_environment() -> None:
     os.environ["FCC_LOGURU_ENQUEUE"] = "0"
     os.environ["LOG_FILE"] = str(config / "logs" / "server.log")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    # The isolated iOS CPython build has no system CA bundle. Use the
+    # bundled certifi roots while keeping normal TLS certificate validation.
+    import certifi
+
+    ca_bundle = certifi.where()
+    if not Path(ca_bundle).is_file():
+        raise RuntimeError(f"certifi CA bundle is missing: {ca_bundle}")
+    os.environ["SSL_CERT_FILE"] = ca_bundle
+    os.environ["REQUESTS_CA_BUNDLE"] = ca_bundle
+    os.environ["CURL_CA_BUNDLE"] = ca_bundle
 
 
 def _serve() -> None:
