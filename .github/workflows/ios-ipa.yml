@@ -126,6 +126,43 @@ jobs:
           done
           echo "Bundled universal wheel count: $(find "$RUNNER_TEMP/fcc-pure-wheels" -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')"
 
+      - name: Bundle locked iOS arm64 wheels
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fcc-ios-wheels" ios/python-packages
+          python - <<'PY'
+          import hashlib
+          import subprocess
+          import tomllib
+          import urllib.request
+          from pathlib import Path
+
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          wheel_dir = Path(__import__("os").environ["RUNNER_TEMP"]) / "fcc-ios-wheels"
+          selected = []
+          for package in lock.get("package", []):
+              for wheel in package.get("wheels", []):
+                  url = wheel.get("url", "")
+                  filename = url.rsplit("/", 1)[-1]
+                  if filename.endswith("-cp314-cp314-ios_13_0_arm64_iphoneos.whl"):
+                      selected.append((package["name"], package["version"], url, wheel["hash"].removeprefix("sha256:")))
+          print(f"Found {len(selected)} locked iOS arm64 wheels")
+          for name, version, url, expected_hash in selected:
+              destination = wheel_dir / url.rsplit("/", 1)[-1]
+              urllib.request.urlretrieve(url, destination)
+              actual_hash = hashlib.sha256(destination.read_bytes()).hexdigest()
+              if actual_hash != expected_hash:
+                  raise SystemExit(f"SHA256 mismatch for {destination.name}")
+              subprocess.run([
+                  "python", "-m", "pip", "install", "--no-deps", "--no-compile",
+                  "--target", "ios/python-packages",
+                  "--platform", "ios_13_0_arm64_iphoneos",
+                  "--python-version", "3.14", "--implementation", "cp",
+                  "--abi", "cp314", str(destination),
+              ], check=True)
+              print(f"Bundled {name}=={version} ({destination.name})")
+          PY
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
