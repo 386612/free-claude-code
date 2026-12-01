@@ -51,6 +51,7 @@ struct AgentChatView: View {
 
     @State private var models: [FCCAgentModel] = []
     @State private var selectedModel = ""
+    @State private var conversationModel = ""
     @State private var messages: [FCCAgentMessage] = []
     @State private var claudeHistory: [[String: Any]] = []
     @State private var codexPreviousResponseID: String?
@@ -282,6 +283,12 @@ struct AgentChatView: View {
         .onDisappear {
             releaseWorkspaceAccess()
             resolveWriteApproval(false)
+        }
+        .onChange(of: selectedModel) { newValue in
+            if !conversationModel.isEmpty && conversationModel != newValue {
+                clearConversation()
+            }
+            conversationModel = newValue
         }
         .task {
             await loadModels()
@@ -577,6 +584,7 @@ struct AgentChatView: View {
     private func selectWorkspace(_ url: URL) {
         releaseWorkspaceAccess()
         workspaceURL = url
+        clearConversation()
         workspaceHasAccess = url.startAccessingSecurityScopedResource()
         if !workspaceHasAccess && !FileManager.default.isReadableFile(atPath: url.path) {
             workspaceURL = nil
