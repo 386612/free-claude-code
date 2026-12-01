@@ -2,6 +2,7 @@
 #import <Python/Python.h>
 
 static BOOL FCCPythonStarted = NO;
+static PyObject *FCCConsoleGlobals = NULL;
 
 static wchar_t *FCCWideString(NSString *value) {
     return Py_DecodeLocale(value.UTF8String, NULL);
@@ -223,4 +224,56 @@ static NSString *FCCCurrentPythonError(void) {
     if (PyErr_Occurred()) PyErr_Clear();
     PyGILState_Release(gil);
 }
+
+- (NSString *)executePython:(NSString *)source error:(NSError **)error {
+    if (!FCCPythonStarted || !Py_IsInitialized()) {
+        if (error) *error = FCCPythonNSError(8, @"先にPython実行環境を初期化してください。");
+        return @"";
+    }
+
+    PyGILState_STATE gil = PyGILState_Ensure();
+    if (!FCCConsoleGlobals) {
+        FCCConsoleGlobals = PyDict_New();
+        if (FCCConsoleGlobals) {
+            PyDict_SetItemString(FCCConsoleGlobals, "__builtins__", PyEval_GetBuiltins());
+            const char *bootstrap =
+                "import ast, contextlib, io, traceback\\n"
+                "def _fcc_console_execute(source):\\n"
+                "    output = io.StringIO()\\n"
+                "    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):\\n"
+                "        try:\\n"
+                "            tree = ast.parse(source, filename='<fcc-console>', mode='exec')\\n"
+                "            if tree.body and isinstance(tree.body[-1], ast.Expr):\\n"
+                "                last = tree.body.pop()\\n"
+                "                if tree.body:\\n"
+                "                    exec(compile(ast.Module(body=tree.body, type_ignores=[]), '<fcc-console>', 'exec'), globals(), globals())\\n"
+                "                value = eval(compile(ast.Expression(last.value), '<fcc-console>', 'eval'), globals(), globals())\\n"
+                "                if value is not None: print(repr(value))\\n"
+                "            else:\\n"
+                "                exec(compile(tree, '<fcc-console>', 'exec'), globals(), globals())\\n"
+                "        except BaseException:\\n"
+                "            traceback.print_exc()\\n"
+                "    return output.getvalue()\\n";
+            PyObject *bootstrapResult = PyRun_String(bootstrap, Py_file_input, FCCConsoleGlobals, FCCConsoleGlobals);
+            Py_XDECREF(bootstrapResult);
+        }
+    }
+
+    PyObject *function = FCCConsoleGlobals ? PyDict_GetItemString(FCCConsoleGlobals, "_fcc_console_execute") : NULL;
+    PyObject *argument = PyUnicode_FromString(source.UTF8String ?: "");
+    PyObject *result = (function && argument) ? PyObject_CallFunctionObjArgs(function, argument, NULL) : NULL;
+    NSString *output = @"";
+    if (result && PyUnicode_Check(result)) {
+        const char *utf8 = PyUnicode_AsUTF8(result);
+        if (utf8) output = [NSString stringWithUTF8String:utf8] ?: @"";
+    } else if (error) {
+        *error = FCCPythonNSError(9, FCCCurrentPythonError());
+    }
+    Py_XDECREF(result);
+    Py_XDECREF(argument);
+    if (PyErr_Occurred()) PyErr_Clear();
+    PyGILState_Release(gil);
+    return output;
+}
+
 @end
