@@ -11,7 +11,7 @@ on:
       - ".github/workflows/ios-ipa.yml"
   pull_request:
     branches:
-      - ios-port
+      - main
     paths:
       - "ios/**"
       - "src/free_claude_code/**"
