@@ -83,13 +83,12 @@ enum FCCWorkspaceTools {
             }
             let entries = try FileManager.default.contentsOfDirectory(
                 at: folder,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )
             let names = try entries
                 .filter { ![".git", "node_modules", ".venv", "__pycache__"].contains($0.lastPathComponent) }
                 .filter { !isSensitivePath($0.lastPathComponent) }
-                .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 .prefix(200)
                 .map { url -> String in
@@ -106,8 +105,8 @@ enum FCCWorkspaceTools {
                 throw toolError("機密情報を含む可能性があるファイルは読み取れません: \\(path)")
             }
             let file = try resolve(path, in: workspace)
-            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
-            guard values.isRegularFile == true, values.isSymbolicLink == false else {
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true else {
                 throw toolError("通常ファイルではありません: \(path)")
             }
             guard (values.fileSize ?? 0) <= 1_000_000 else {
@@ -150,7 +149,7 @@ enum FCCWorkspaceTools {
             let root = workspace.resolvingSymlinksInPath().standardizedFileURL
             let enumerator = FileManager.default.enumerator(
                 at: root,
-                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey],
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             )
             var matches: [String] = []
@@ -160,16 +159,18 @@ enum FCCWorkspaceTools {
                     enumerator?.skipDescendants()
                     continue
                 }
-                let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
                 let relativePath = file.path.replacingOccurrences(of: root.path + "/", with: "")
                 guard !isSensitivePath(relativePath),
-                      values?.isRegularFile == true,
-                      values?.isSymbolicLink == false,
+                      let safeFile = try? resolve(relativePath, in: workspace) else {
+                    continue
+                }
+                let values = try? safeFile.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard values?.isRegularFile == true,
                       (values?.fileSize ?? 0) <= 1_000_000 else {
                     continue
                 }
                 inspected += 1
-                guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+                guard let text = try? String(contentsOf: safeFile, encoding: .utf8) else { continue }
                 for (index, line) in text.components(separatedBy: .newlines).enumerated() where line.localizedCaseInsensitiveContains(query) {
                     let relative = file.path.replacingOccurrences(of: root.path + "/", with: "")
                     matches.append("\(relative):\(index + 1): \(line.prefix(240))")
