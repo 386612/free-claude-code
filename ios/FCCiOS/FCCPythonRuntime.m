@@ -174,7 +174,10 @@ static NSString *FCCCurrentPythonError(void) {
             " print('pydantic-core', pydantic_core.__version__)\n"
             " print('FastAPI', fastapi.__version__)\n"
             "except BaseException:\n"
-            " open(__import__('os').path.join(__import__('os').path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc())\n"
+            " import os\n"
+            " details = ['[iOS Python diagnostics]', 'sys.executable=' + repr(sys.executable), 'sys.path=' + repr(sys.path)]\n"
+            " details += ['package check ' + p + ': ' + str(os.path.exists(os.path.join(p, 'pydantic_core', '__init__.py'))) for p in sys.path]\n"
+            " open(os.path.join(os.path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc() + '\\n' + '\\n'.join(details))\n"
             " raise\n"
         );
         if (result != 0) {
