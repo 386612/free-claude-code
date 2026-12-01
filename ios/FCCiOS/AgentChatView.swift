@@ -323,10 +323,9 @@ struct AgentChatView: View {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !proxyToken.isEmpty {
+            request.setValue("Bearer \(proxyToken)", forHTTPHeaderField: "Authorization")
             if agent == .claude {
                 request.setValue(proxyToken, forHTTPHeaderField: "x-api-key")
-            } else {
-                request.setValue("Bearer \(proxyToken)", forHTTPHeaderField: "Authorization")
             }
         }
         return request
