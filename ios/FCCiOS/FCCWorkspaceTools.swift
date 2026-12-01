@@ -144,7 +144,7 @@ enum FCCWorkspaceTools {
             var matches: [String] = []
             var inspected = 0
             while let file = enumerator?.nextObject() as? URL, inspected < 300, matches.count < 80 {
-                if [" .git", "node_modules", ".venv", "__pycache__"].contains(file.lastPathComponent) {
+                if [".git", "node_modules", ".venv", "__pycache__"].contains(file.lastPathComponent) {
                     enumerator?.skipDescendants()
                     continue
                 }
@@ -154,7 +154,7 @@ enum FCCWorkspaceTools {
                 }
                 inspected += 1
                 guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-                for (index, line) in text.enumeratedLines where line.localizedCaseInsensitiveContains(query) {
+                for (index, line) in text.components(separatedBy: .newlines).enumerated() where line.localizedCaseInsensitiveContains(query) {
                     let relative = file.path.replacingOccurrences(of: workspace.standardizedFileURL.path + "/", with: "")
                     matches.append("\(relative):\(index + 1): \(line.prefix(240))")
                     if matches.count >= 80 { break }
