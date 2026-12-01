@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 
 enum FCCAgentKind: Equatable {
     case claude
@@ -38,6 +39,12 @@ private struct FCCAgentMessage: Identifiable {
     let text: String
 }
 
+private struct PendingFileWrite: Identifiable {
+    let id = UUID()
+    let path: String
+    let content: String
+}
+
 struct AgentChatView: View {
     let agent: FCCAgentKind
     let serverURL: URL
@@ -45,8 +52,15 @@ struct AgentChatView: View {
     @State private var models: [FCCAgentModel] = []
     @State private var selectedModel = ""
     @State private var messages: [FCCAgentMessage] = []
+    @State private var claudeHistory: [[String: Any]] = []
+    @State private var codexPreviousResponseID: String?
     @State private var draft = ""
     @State private var proxyToken = ""
+    @State private var workspaceURL: URL?
+    @State private var workspaceHasAccess = false
+    @State private var isImportingWorkspace = false
+    @State private var pendingWrite: PendingFileWrite?
+    @State private var writeContinuation: CheckedContinuation<Bool, Never>?
     @State private var isLoadingModels = false
     @State private var isSending = false
     @State private var errorMessage: String?
@@ -59,11 +73,23 @@ struct AgentChatView: View {
                         .font(.headline)
                     Spacer()
                     Button {
+                        clearConversation()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("新しい会話")
+                    Button {
                         Task { await loadModels() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoadingModels || isSending)
+                    Button {
+                        isImportingWorkspace = true
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .accessibilityLabel("作業フォルダーを選択")
                 }
 
                 if models.isEmpty {
@@ -89,6 +115,16 @@ struct AgentChatView: View {
                     .labelsHidden()
                 }
 
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                    Text(workspaceURL?.lastPathComponent ?? "作業フォルダー未選択")
+                        .lineLimit(1)
+                    Spacer()
+                    Text("ファイル操作")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+
                 SecureField("FCCプロキシトークン（認証有効時のみ）", text: $proxyToken)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
@@ -110,8 +146,12 @@ struct AgentChatView: View {
                                     .foregroundStyle(.secondary)
                                 Text("\(agent.title)にメッセージを送信")
                                     .font(.headline)
-                                Text("FCCで設定済みのプロバイダーモデルを使用します。")
+                                Text("FCCで設定したモデルを使用します。作業フォルダー内の一覧・検索・読み取りができ、ファイル変更は毎回確認します。")
                                     .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                Text("任意のシェルコマンド実行には未対応です。")
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity)
@@ -181,6 +221,70 @@ struct AgentChatView: View {
         }
         .navigationTitle(agent.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    isImportingWorkspace = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+                .accessibilityLabel("作業フォルダーを選択")
+            }
+        }
+        .fileImporter(
+            isPresented: $isImportingWorkspace,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                selectWorkspace(url)
+            case .failure(let error):
+                errorMessage = "フォルダー選択に失敗しました: \(error.localizedDescription)"
+            }
+        }
+        .sheet(item: $pendingWrite) { pending in
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("次のファイル変更を許可しますか？")
+                        .font(.headline)
+                    Text(pending.path)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    ScrollView {
+                        Text(pending.content)
+                            .font(.system(.caption, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding(10)
+                    }
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Spacer(minLength: 0)
+                }
+                .padding()
+                .navigationTitle("ファイル変更の確認")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("拒否") { resolveWriteApproval(false) }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("許可") { resolveWriteApproval(true) }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onAppear {
+            resumeWorkspaceAccess()
+        }
+        .onDisappear {
+            releaseWorkspaceAccess()
+            resolveWriteApproval(false)
+        }
         .task {
             await loadModels()
         }
@@ -277,69 +381,186 @@ struct AgentChatView: View {
         defer { isSending = false }
 
         do {
-            guard let url = endpointURL(path: agent.endpoint) else {
-                throw NSError(domain: "FCCAgent", code: 1, userInfo: [NSLocalizedDescriptionKey: "API URLを作成できません。"])
-            }
-            var request = makeRequest(url: url, method: "POST")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-            let body: [String: Any]
             if agent == .claude {
-                let history = messages.map { ["role": $0.role, "content": $0.text] }
-                body = [
-                    "model": selectedModel,
-                    "max_tokens": 4096,
-                    "stream": false,
-                    "messages": history
-                ]
-                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+                try await sendClaude(prompt)
             } else {
-                let history = messages.map { message in
-                    "\(message.role.uppercased()):\n\(message.text)"
-                }.joined(separator: "\n\n")
-                body = [
-                    "model": selectedModel,
-                    "stream": false,
-                    "instructions": "You are a helpful coding assistant. Answer in Japanese unless asked otherwise.",
-                    "input": history
-                ]
+                try await sendCodex(prompt)
             }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                throw apiError(from: data)
-            }
-            let answer = try extractText(from: data)
-            guard !answer.isEmpty else {
-                throw NSError(domain: "FCCAgent", code: 2, userInfo: [NSLocalizedDescriptionKey: "モデルからテキスト応答が返りませんでした。"])
-            }
-            messages.append(FCCAgentMessage(role: "assistant", text: answer))
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func extractText(from data: Data) throws -> String {
-        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        if let content = object["content"] as? [[String: Any]] {
-            let text = content.compactMap { item -> String? in
-                guard item["type"] as? String == "text" else { return nil }
-                return item["text"] as? String
-            }.joined(separator: "\n")
-            if !text.isEmpty { return text }
+    @MainActor
+    private func sendClaude(_ prompt: String) async throws {
+        guard let url = endpointURL(path: agent.endpoint) else {
+            throw apiError(message: "Claude API URLを作成できません。")
         }
-        if let outputText = object["output_text"] as? String, !outputText.isEmpty {
-            return outputText
-        }
-        if let output = object["output"] as? [[String: Any]] {
-            let chunks = output.flatMap { item -> [String] in
-                if let text = item["text"] as? String { return [text] }
-                let content = item["content"] as? [[String: Any]] ?? []
-                return content.compactMap { $0["text"] as? String }
+        var history = claudeHistory
+        history.append(["role": "user", "content": prompt])
+
+        for _ in 0..<8 {
+            var request = makeRequest(url: url, method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            let body: [String: Any] = [
+                "model": selectedModel,
+                "max_tokens": 4096,
+                "stream": false,
+                "system": "You are a coding agent working only inside the user-selected workspace. Use the provided file tools to inspect and edit files. Never claim to run commands or tests. Every file write requires user approval.",
+                "messages": history,
+                "tools": FCCWorkspaceTools.claudeDefinitions()
+            ]
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let object = try await perform(request)
+            let blocks = object["content"] as? [[String: Any]] ?? []
+            history.append(["role": "assistant", "content": blocks])
+            claudeHistory = history
+
+            let toolCalls = blocks.filter { $0["type"] as? String == "tool_use" }
+            if toolCalls.isEmpty {
+                let answer = blocks.compactMap { block -> String? in
+                    guard block["type"] as? String == "text" else { return nil }
+                    return block["text"] as? String
+                }.joined(separator: "\n")
+                if !answer.isEmpty {
+                    messages.append(FCCAgentMessage(role: "assistant", text: answer))
+                }
+                return
             }
-            return chunks.joined(separator: "\n")
+
+            var results: [[String: Any]] = []
+            for call in toolCalls {
+                let toolName = call["name"] as? String ?? ""
+                let toolID = call["id"] as? String ?? UUID().uuidString
+                let arguments = call["input"] as? [String: Any] ?? [:]
+                let result = await executeTool(name: toolName, arguments: arguments)
+                results.append([
+                    "type": "tool_result",
+                    "tool_use_id": toolID,
+                    "content": result
+                ])
+            }
+            history.append(["role": "user", "content": results])
+            claudeHistory = history
         }
-        throw apiError(from: data)
+        messages.append(FCCAgentMessage(role: "assistant", text: "ツール実行回数の上限に達しました。続きは新しいメッセージで指示してください。"))
+    }
+
+    @MainActor
+    private func sendCodex(_ prompt: String) async throws {
+        guard let url = endpointURL(path: agent.endpoint) else {
+            throw apiError(message: "Codex API URLを作成できません。")
+        }
+        var input: Any = prompt
+        var previousID = codexPreviousResponseID
+
+        for _ in 0..<8 {
+            var request = makeRequest(url: url, method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            var body: [String: Any] = [
+                "model": selectedModel,
+                "stream": false,
+                "instructions": "You are a coding agent working only inside the user-selected workspace. Use the provided file tools to inspect and edit files. Never claim to run commands or tests. Every file write requires user approval.",
+                "input": input,
+                "tools": FCCWorkspaceTools.responsesDefinitions()
+            ]
+            if let previousID {
+                body["previous_response_id"] = previousID
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let object = try await perform(request)
+            let responseID = object["id"] as? String
+            let output = object["output"] as? [[String: Any]] ?? []
+            let calls = output.filter { $0["type"] as? String == "function_call" }
+
+            if calls.isEmpty {
+                codexPreviousResponseID = responseID ?? previousID
+                let answer = extractResponsesText(output)
+                if !answer.isEmpty {
+                    messages.append(FCCAgentMessage(role: "assistant", text: answer))
+                }
+                return
+            }
+
+            guard let responseID else {
+                throw apiError(message: "Codex応答にresponse IDがありません。")
+            }
+            var toolOutputs: [[String: Any]] = []
+            for call in calls {
+                let toolName = call["name"] as? String ?? ""
+                let callID = call["call_id"] as? String ?? ""
+                let argumentsText = call["arguments"] as? String ?? "{}"
+                let argumentsData = Data(argumentsText.utf8)
+                let arguments = (try? JSONSerialization.jsonObject(with: argumentsData)) as? [String: Any] ?? [:]
+                let result = await executeTool(name: toolName, arguments: arguments)
+                toolOutputs.append([
+                    "type": "function_call_output",
+                    "call_id": callID,
+                    "output": result
+                ])
+            }
+            previousID = responseID
+            codexPreviousResponseID = responseID
+            input = toolOutputs
+        }
+        messages.append(FCCAgentMessage(role: "assistant", text: "ツール実行回数の上限に達しました。続きは新しいメッセージで指示してください。"))
+    }
+
+    @MainActor
+    private func perform(_ request: URLRequest) async throws -> [String: Any] {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw apiError(from: data)
+        }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw apiError(message: "FCC APIから不正なJSON応答が返りました。")
+        }
+        return object
+    }
+
+    @MainActor
+    private func executeTool(name: String, arguments: [String: Any]) async -> String {
+        do {
+            return try await FCCWorkspaceTools.execute(
+                name: name,
+                arguments: arguments,
+                workspace: workspaceURL,
+                approveWrite: { path, content in
+                    await requestWriteApproval(path: path, content: content)
+                }
+            )
+        } catch {
+            return "Tool error: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func requestWriteApproval(path: String, content: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            writeContinuation = continuation
+            pendingWrite = PendingFileWrite(path: path, content: content)
+        }
+    }
+
+    @MainActor
+    private func resolveWriteApproval(_ approved: Bool) {
+        let continuation = writeContinuation
+        writeContinuation = nil
+        pendingWrite = nil
+        continuation?.resume(returning: approved)
+    }
+
+    private func extractResponsesText(_ output: [[String: Any]]) -> String {
+        output.flatMap { item -> [String] in
+            let content = item["content"] as? [[String: Any]] ?? []
+            return content.compactMap { block in
+                guard ["output_text", "text"].contains(block["type"] as? String ?? "") else {
+                    return nil
+                }
+                return block["text"] as? String
+            }
+        }.joined(separator: "\n")
     }
 
     private func apiError(from data: Data) -> NSError {
@@ -349,6 +570,41 @@ struct AgentChatView: View {
             ?? object?["detail"] as? String
             ?? object?["message"] as? String
             ?? "FCC APIリクエストに失敗しました。"
-        return NSError(domain: "FCCAgent", code: 3, userInfo: [NSLocalizedDescriptionKey: detail])
+        return apiError(message: detail)
+    }
+
+    private func apiError(message: String) -> NSError {
+        NSError(domain: "FCCAgent", code: 3, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private func selectWorkspace(_ url: URL) {
+        releaseWorkspaceAccess()
+        workspaceURL = url.standardizedFileURL
+        workspaceHasAccess = url.startAccessingSecurityScopedResource()
+        if !workspaceHasAccess && !FileManager.default.isReadableFile(atPath: url.path) {
+            workspaceURL = nil
+            errorMessage = "選択したフォルダーへのアクセスを開始できませんでした。"
+        } else {
+            errorMessage = nil
+        }
+    }
+
+    private func resumeWorkspaceAccess() {
+        guard let workspaceURL, !workspaceHasAccess else { return }
+        workspaceHasAccess = workspaceURL.startAccessingSecurityScopedResource()
+    }
+
+    private func releaseWorkspaceAccess() {
+        if workspaceHasAccess, let workspaceURL {
+            workspaceURL.stopAccessingSecurityScopedResource()
+        }
+        workspaceHasAccess = false
+    }
+
+    private func clearConversation() {
+        messages = []
+        claudeHistory = []
+        codexPreviousResponseID = nil
+        errorMessage = nil
     }
 }
