@@ -86,6 +86,211 @@ jobs:
           test -f "$GITHUB_WORKSPACE/ios/python-packages/pydantic_core/__init__.py"
           test -f "$GITHUB_WORKSPACE/ios/python-packages/pydantic_core/_pydantic_core.so"
 
+      - name: Build rpds-py for iOS device
+        env:
+          PYO3_CROSS: "1"
+          PYO3_CROSS_PYTHON_VERSION: "3.14"
+          PYO3_CROSS_PYTHON_IMPLEMENTATION: "CPython"
+          PYO3_BUILD_EXTENSION_MODULE: "1"
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rpds-sdist" "$RUNNER_TEMP/rpds-source"
+          python - <<'PY'
+          import hashlib
+          import urllib.request
+          from pathlib import Path
+
+          url = "https://files.pythonhosted.org/packages/2e/43/25a8dcd3feedd735039a8f0b5b7e3b118232b5eae288c4fd9ab200d41094/rpds_py-2026.5.1.tar.gz"
+          expected = "07b24fea40541e28570e5b795a4a38fbdcd12550c06bd0748005ecc8116ca256"
+          destination = Path(__import__("os").environ["RUNNER_TEMP"]) / "rpds-sdist" / "rpds_py-2026.5.1.tar.gz"
+          urllib.request.urlretrieve(url, destination)
+          actual = hashlib.sha256(destination.read_bytes()).hexdigest()
+          if actual != expected:
+              raise SystemExit(f"SHA256 mismatch for {destination.name}")
+          print(f"Verified rpds-py sdist SHA256: {actual}")
+          PY
+          tar -xzf "$RUNNER_TEMP/rpds-sdist/rpds_py-2026.5.1.tar.gz" -C "$RUNNER_TEMP/rpds-source" --strip-components=1
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          PYTHON_FRAMEWORK_BINARY="$(find "$GITHUB_WORKSPACE/ios/Python.xcframework" -path '*/ios-arm64/Python.framework/Python' -print -quit)"
+          test -f "$PYTHON_FRAMEWORK_BINARY"
+          lipo "$PYTHON_FRAMEWORK_BINARY" -verify_arch arm64
+          mkdir -p "$RUNNER_TEMP/python-link"
+          ln -sf "$PYTHON_FRAMEWORK_BINARY" "$RUNNER_TEMP/python-link/libpython3.14.dylib"
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$RUNNER_TEMP/python-link"
+          cd "$RUNNER_TEMP/rpds-source"
+          cargo build --release --lib --target aarch64-apple-ios --features pyo3/extension-module
+          EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f -name 'librpds.dylib' -print -quit)"
+          test -n "$EXTENSION"
+          mkdir -p "$GITHUB_WORKSPACE/ios/python-packages"
+          cp "$EXTENSION" "$GITHUB_WORKSPACE/ios/python-packages/rpds.so"
+          lipo "$GITHUB_WORKSPACE/ios/python-packages/rpds.so" -verify_arch arm64
+          nm -gU "$GITHUB_WORKSPACE/ios/python-packages/rpds.so" | grep -q ' _PyInit_rpds        run: |
+          mkdir -p ios/python-packages
+          cp -R src/free_claude_code ios/python-packages/
+
+      - name: Bundle pure-Python runtime dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fcc-pure-wheels" ios/python-packages
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          requirements = set()
+          for package in lock.get("package", []):
+              if any(
+                  wheel.get("url", "").rsplit("/", 1)[-1].endswith(
+                      ("-py3-none-any.whl", "-py2.py3-none-any.whl")
+                  )
+                  for wheel in package.get("wheels", [])
+              ):
+                  requirements.add(f"{package['name']}=={package['version']}")
+          output = Path(os.environ["RUNNER_TEMP"]) / "fcc-pure-requirements.txt"
+          output.write_text("\n".join(sorted(requirements)) + "\n")
+          print(f"Found {len(requirements)} locked packages with universal wheels")
+          PY
+          while IFS= read -r requirement; do
+            [ -n "$requirement" ] || continue
+            if ! python -m pip download --no-deps --only-binary=:all: --platform any --python-version 3.14 --implementation py --abi none --dest "$RUNNER_TEMP/fcc-pure-wheels" "$requirement"; then
+              echo "::warning::Could not download universal wheel for $requirement"
+            fi
+          done < "$RUNNER_TEMP/fcc-pure-requirements.txt"
+          for wheel in "$RUNNER_TEMP"/fcc-pure-wheels/*.whl; do
+            [ -f "$wheel" ] || continue
+            python -m pip install --no-deps --no-compile --target ios/python-packages "$wheel"
+          done
+          echo "Bundled universal wheel count: $(find "$RUNNER_TEMP/fcc-pure-wheels" -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')"
+
+      - name: Bundle locked iOS arm64 wheels
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fcc-ios-wheels" ios/python-packages
+          python - <<'PY'
+          import hashlib
+          import subprocess
+          import tomllib
+          import urllib.request
+          from pathlib import Path
+
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          wheel_dir = Path(__import__("os").environ["RUNNER_TEMP"]) / "fcc-ios-wheels"
+          selected = []
+          for package in lock.get("package", []):
+              for wheel in package.get("wheels", []):
+                  url = wheel.get("url", "")
+                  filename = url.rsplit("/", 1)[-1]
+                  if filename.endswith("-cp314-cp314-ios_13_0_arm64_iphoneos.whl"):
+                      selected.append((package["name"], package["version"], url, wheel["hash"].removeprefix("sha256:")))
+          print(f"Found {len(selected)} locked iOS arm64 wheels")
+          for name, version, url, expected_hash in selected:
+              destination = wheel_dir / url.rsplit("/", 1)[-1]
+              urllib.request.urlretrieve(url, destination)
+              actual_hash = hashlib.sha256(destination.read_bytes()).hexdigest()
+              if actual_hash != expected_hash:
+                  raise SystemExit(f"SHA256 mismatch for {destination.name}")
+              subprocess.run([
+                  "python", "-m", "pip", "install", "--no-deps", "--no-compile",
+                  "--target", "ios/python-packages",
+                  "--platform", "ios_13_0_arm64_iphoneos",
+                  "--python-version", "3.14", "--implementation", "cp",
+                  "--abi", "cp314", str(destination),
+              ], check=True)
+              print(f"Bundled {name}=={version} ({destination.name})")
+          PY
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build unsigned app archive
+        run: |
+          xcodebuild \
+            -project ios/FCCiOS.xcodeproj \
+            -scheme FCCiOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/FCCiOS.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Verify and stage embedded Python packages
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/FCCiOS.xcarchive/Products/Applications/FCC.app"
+          SOURCE_PACKAGES="$GITHUB_WORKSPACE/ios/python-packages"
+          test -d "$APP_PATH"
+          test -f "$SOURCE_PACKAGES/pydantic_core/__init__.py"
+          test -f "$SOURCE_PACKAGES/pydantic_core/_pydantic_core.so"
+          test -f "$SOURCE_PACKAGES/rpds.so"
+          # Use a deterministic bundle-root location regardless of XcodeGen resource placement.
+          mkdir -p "$APP_PATH/python-packages"
+          ditto "$SOURCE_PACKAGES" "$APP_PATH/python-packages"
+          test -f "$APP_PATH/python-packages/pydantic_core/__init__.py"
+          test -f "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so"
+          test -f "$APP_PATH/python-packages/rpds.so"
+          lipo "$APP_PATH/python-packages/rpds.so" -verify_arch arm64
+          lipo "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so" -verify_arch arm64
+          echo "Verified bundled pydantic_core:"
+          ls -l "$APP_PATH/python-packages/pydantic_core/"
+          find "$APP_PATH" -maxdepth 3 -type d -name python-packages -print
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/FCCiOS.xcarchive/Products/Applications/FCC.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/FCC-iOS-unsigned.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FCC-iOS-unsigned
+          path: FCC-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: "FCC iOS ビルド ${{ github.run_number }}（未署名IPA）"
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          files: FCC-iOS-unsigned.ipa
+          body: |
+            ## Free Claude Code for iOS
+
+            **未署名IPA**を公開します。インストールには利用環境に応じた署名・サイドロードが必要です。
+
+            ### このビルドの要点
+            - CPython 3.14.10を組み込んだiOSアプリ
+            - FCCのPythonソースと対応依存パッケージを同梱
+            - iOS arm64向け・未署名IPA
+            - 管理画面は日本語の基本表示に対応
+
+            ### ビルド情報
+            - ビルド番号: ${{ github.run_number }}
+            - コミット: ${{ github.sha }}
+            - ワークフロー: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            ### 注意事項
+            - このリリースは実機での全機能動作を保証するものではありません。
+            - FCCサーバーの起動、CLI連携、フォルダー選択などには未対応・検証待ちの機能があります。
+            - 署名済みアプリではありません。
+
+# Manual build trigger: refresh the unsigned iOS IPA after the latest runtime fixes.
+
+          echo "Built and verified rpds-py for iOS arm64"
+
       - name: Bundle FCC Python sources
         run: |
           mkdir -p ios/python-packages
