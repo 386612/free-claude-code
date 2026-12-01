@@ -51,7 +51,6 @@ struct ContentView: View {
             NavigationStack {
                 if let adminURL {
                     AdminWebView(url: adminURL)
-                        .ignoresSafeArea(edges: .bottom)
                         .navigationTitle("Web")
                         .navigationBarTitleDisplayMode(.inline)
                 } else {
