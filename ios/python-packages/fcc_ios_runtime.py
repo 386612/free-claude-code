@@ -25,6 +25,8 @@ def _prepare_environment() -> None:
     (config / "code").mkdir(parents=True, exist_ok=True)
     os.environ["HOST"] = "127.0.0.1"
     os.environ["FCC_OPEN_BROWSER"] = "0"
+    # iOS CPython omits _multiprocessing; avoid Loguru enqueue queues.
+    os.environ["FCC_LOGURU_ENQUEUE"] = "0"
     os.environ["LOG_FILE"] = str(config / "logs" / "server.log")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
