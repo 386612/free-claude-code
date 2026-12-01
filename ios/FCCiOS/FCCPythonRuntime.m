@@ -36,8 +36,28 @@ static NSString *FCCCurrentPythonError(void) {
     @synchronized ([FCCPythonRuntime class]) {
         if (FCCPythonStarted) return YES;
         if (Py_IsInitialized()) {
-            if (error) *error = FCCPythonNSError(1, @"Pythonは初期化済みですが、FCCの実行環境が不完全です。");
-            return NO;
+            // A previous validation may have failed after CPython initialized.
+            // Re-run the imports instead of permanently blocking every retry.
+            PyGILState_STATE gil = PyGILState_Ensure();
+            int retryResult = PyRun_SimpleString(
+                "import sys\\n"
+                "sys.dont_write_bytecode = True\\n"
+                "import pydantic_core\\n"
+                "import pydantic_core._pydantic_core\\n"
+                "import fastapi\\n"
+                "import uvicorn\\n"
+                "import fcc_ios_runtime\\n"
+            );
+            if (retryResult != 0) {
+                NSString *message = FCCCurrentPythonError();
+                if (error) *error = FCCPythonNSError(5, message);
+                PyErr_Clear();
+                PyGILState_Release(gil);
+                return NO;
+            }
+            FCCPythonStarted = YES;
+            PyGILState_Release(gil);
+            return YES;
         }
 
         NSString *homeDirectory = NSHomeDirectory();
