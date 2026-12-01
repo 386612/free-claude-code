@@ -567,7 +567,7 @@ struct AgentChatView: View {
 
     @MainActor
     private func requestWriteApproval(path: String, content: String) async -> Bool {
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             writeContinuation = continuation
             pendingWrite = PendingFileWrite(path: path, content: content)
         }
