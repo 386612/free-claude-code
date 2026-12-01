@@ -25,6 +25,7 @@ struct ContentView: View {
     @State private var pythonStatus = "未初期化"
     @State private var serverStatus = "停止中"
     @State private var isStarting = false
+    @State private var isStopping = false
     @State private var adminURL: URL?
     @State private var errorMessage: String?
     private let runtime = FCCPythonRuntime()
@@ -140,7 +141,17 @@ struct ContentView: View {
                         Text(isStarting ? "起動しています…" : (serverStatus == "稼働中" ? "管理画面を開く" : "FCCを起動"))
                     }
                 }
-                .disabled(isStarting || serverStatus == "起動中")
+                .disabled(isStarting || isStopping || serverStatus == "起動中")
+
+                if serverStatus == "稼働中" {
+                    Button(role: .destructive, action: stopFCC) {
+                        HStack {
+                            if isStopping { ProgressView() }
+                            Label(isStopping ? "FCCを終了しています…" : "FCC終了", systemImage: "stop.fill")
+                        }
+                    }
+                    .disabled(isStarting || isStopping)
+                }
             }
 
             if let errorMessage {
@@ -181,8 +192,23 @@ struct ContentView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func stopFCC() {
+        guard !isStopping, serverStatus == "稼働中" else { return }
+        isStopping = true
+        errorMessage = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            runtime.stopServer()
+            DispatchQueue.main.async {
+                adminURL = nil
+                serverStatus = "停止中"
+                isStopping = false
+                selectedTab = .home
+            }
+        }
+    }
+
     private func startFCC() {
-        guard !isStarting, serverStatus != "稼働中" else { return }
+        guard !isStarting, !isStopping, serverStatus != "稼働中" else { return }
         isStarting = true
         errorMessage = nil
         DispatchQueue.global(qos: .userInitiated).async {
