@@ -438,7 +438,9 @@ struct AgentChatView: View {
             var results: [[String: Any]] = []
             for call in toolCalls {
                 let toolName = call["name"] as? String ?? ""
-                let toolID = call["id"] as? String ?? UUID().uuidString
+                guard let toolID = call["id"] as? String, !toolID.isEmpty else {
+                    throw apiError(message: "Claude tool_useにIDがありません。")
+                }
                 let arguments = call["input"] as? [String: Any] ?? [:]
                 let result = await executeTool(name: toolName, arguments: arguments)
                 results.append([
@@ -496,7 +498,9 @@ struct AgentChatView: View {
             var toolOutputs: [[String: Any]] = []
             for call in calls {
                 let toolName = call["name"] as? String ?? ""
-                let callID = call["call_id"] as? String ?? ""
+                guard let callID = call["call_id"] as? String, !callID.isEmpty else {
+                    throw apiError(message: "Codex function_callにcall_idがありません。")
+                }
                 let argumentsText = call["arguments"] as? String ?? "{}"
                 let argumentsData = Data(argumentsText.utf8)
                 let arguments = (try? JSONSerialization.jsonObject(with: argumentsData)) as? [String: Any] ?? [:]
