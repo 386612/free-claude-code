@@ -481,7 +481,8 @@ struct AgentChatView: View {
 
             if calls.isEmpty {
                 codexPreviousResponseID = responseID ?? previousID
-                let answer = extractResponsesText(output)
+                let answer = (object["output_text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    ?? extractResponsesText(output)
                 if !answer.isEmpty {
                     messages.append(FCCAgentMessage(role: "assistant", text: answer))
                 }
