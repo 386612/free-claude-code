@@ -84,12 +84,7 @@ struct AgentChatView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoadingModels || isSending)
-                    Button {
-                        isImportingWorkspace = true
-                    } label: {
-                        Image(systemName: "folder")
-                    }
-                    .accessibilityLabel("作業フォルダーを選択")
+                    .accessibilityLabel("会話を新規作成")
                 }
 
                 if models.isEmpty {
@@ -244,7 +239,11 @@ struct AgentChatView: View {
                 errorMessage = "フォルダー選択に失敗しました: \(error.localizedDescription)"
             }
         }
-        .sheet(item: $pendingWrite) { pending in
+        .sheet(item: $pendingWrite, onDismiss: {
+            if writeContinuation != nil {
+                resolveWriteApproval(false)
+            }
+        }) { pending in
             NavigationStack {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("次のファイル変更を許可しますか？")
