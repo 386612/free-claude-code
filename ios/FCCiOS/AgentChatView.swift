@@ -538,6 +538,9 @@ struct AgentChatView: View {
 
         if let jsonData = body.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+            if let nestedError = json["error"] as? [String: Any] {
+                throw apiError(message: nestedError["message"] as? String ?? "Codex APIリクエストに失敗しました。")
+            }
             return json
         }
 
