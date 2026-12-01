@@ -95,7 +95,7 @@ struct ContentView: View {
                     serverStatus = "起動中"
                 }
                 var serverError: NSError?
-                let port = runtime.startServer(&serverError)
+                let port = runtime.startServer(error: &serverError)
                 if let serverError { throw serverError }
                 guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)/admin") else {
                     throw NSError(
