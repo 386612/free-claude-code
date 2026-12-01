@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import UIKit
+import UniformTypeIdentifiers
 
 @main
 struct FCCiOSApp: App {
@@ -139,9 +140,18 @@ struct ContentView: View {
 struct AdminWebView: UIViewRepresentable {
     let url: URL
 
+    func makeCoordinator() -> FolderPickerCoordinator {
+        FolderPickerCoordinator()
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         let contentController = WKUserContentController()
+        contentController.add(
+            context.coordinator,
+            contentWorld: .page,
+            name: "fccFolderPicker"
+        )
         contentController.addUserScript(
             WKUserScript(
                 source: Self.japaneseLocalizationScript,
@@ -151,15 +161,27 @@ struct AdminWebView: UIViewRepresentable {
         )
         configuration.userContentController = contentController
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        context.coordinator.webView = webView
+        webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.webView = webView
         if webView.url != url {
             webView.load(URLRequest(url: url))
         }
+    }
+
+    static func dismantleUIView(_ webView: WKWebView, coordinator: FolderPickerCoordinator) {
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "fccFolderPicker",
+            contentWorld: .page
+        )
+        webView.uiDelegate = nil
+        coordinator.webView = nil
     }
 
     private static let japaneseLocalizationScript = #"""
@@ -335,6 +357,140 @@ struct AdminWebView: UIViewRepresentable {
       }
     })();
     """#
+}
+
+
+final class FolderPickerCoordinator: NSObject, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate, WKUIDelegate {
+    weak var webView: WKWebView?
+    private var pendingReply: ((Any?, String?) -> Void)?
+    private var scopedFolders: [String: URL] = [:]
+
+    deinit {
+        for url in scopedFolders.values {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        guard message.name == "fccFolderPicker" else {
+            replyHandler(nil, "Unsupported file picker request.")
+            return
+        }
+        guard pendingReply == nil else {
+            replyHandler(nil, "A folder picker is already open.")
+            return
+        }
+        guard let webView, let presenter = topViewController(from: webView) else {
+            replyHandler(nil, "The iOS folder picker is unavailable.")
+            return
+        }
+
+        pendingReply = replyHandler
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.folder],
+            asCopy: false
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        presenter.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else {
+            finish(path: nil)
+            return
+        }
+        let path = url.standardizedFileURL.path
+        if scopedFolders[path] == nil {
+            guard url.startAccessingSecurityScopedResource() else {
+                finish(error: "選択したフォルダーへのアクセスを開始できませんでした。")
+                return
+            }
+            scopedFolders[path] = url
+        }
+        finish(path: path)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(path: nil)
+    }
+
+    private func finish(path: String? = nil, error: String? = nil) {
+        guard let reply = pendingReply else { return }
+        pendingReply = nil
+        if let error {
+            reply(nil, error)
+        } else {
+            reply(["path": path as Any? ?? NSNull()], nil)
+        }
+    }
+
+    private func topViewController(from view: UIView) -> UIViewController? {
+        guard var controller = view.window?.rootViewController else { return nil }
+        while let presented = controller.presentedViewController {
+            controller = presented
+        }
+        if let navigation = controller as? UINavigationController {
+            return navigation.visibleViewController ?? navigation
+        }
+        if let tab = controller as? UITabBarController {
+            return tab.selectedViewController ?? tab
+        }
+        return controller
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.item],
+            asCopy: false
+        )
+        let delegate = OpenPanelDelegate(completion: completionHandler)
+        objc_setAssociatedObject(picker, &AssociatedKeys.openPanelDelegate, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        picker.delegate = delegate
+        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+        topViewController(from: webView)?.present(picker, animated: true)
+    }
+
+    private enum AssociatedKeys {
+        static var openPanelDelegate = "fccOpenPanelDelegate"
+    }
+}
+
+private final class OpenPanelDelegate: NSObject, UIDocumentPickerDelegate {
+    private let completion: ([URL]?) -> Void
+    private var scopedURLs: [URL] = []
+
+    init(completion: @escaping ([URL]?) -> Void) {
+        self.completion = completion
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        for url in urls {
+            if url.startAccessingSecurityScopedResource() {
+                scopedURLs.append(url)
+            }
+        }
+        completion(urls)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        completion(nil)
+    }
+
+    deinit {
+        for url in scopedURLs {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
 }
 
 struct PythonTerminalView: View {
