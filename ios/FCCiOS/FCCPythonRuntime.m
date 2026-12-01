@@ -110,16 +110,16 @@ static NSString *FCCCurrentPythonError(void) {
         }
 
         int result = PyRun_SimpleString(
-            "import sys\\n"
-            "sys.dont_write_bytecode = True\\n"
-            "import pydantic_core\\n"
-            "import pydantic_core._pydantic_core\\n"
-            "import fastapi\\n"
-            "import uvicorn\\n"
-            "import fcc_ios_runtime\\n"
-            "print('FCC embedded CPython', sys.version)\\n"
-            "print('pydantic-core', pydantic_core.__version__)\\n"
-            "print('FastAPI', fastapi.__version__)\\n"
+            "import sys\n"
+            "sys.dont_write_bytecode = True\n"
+            "import pydantic_core\n"
+            "import pydantic_core._pydantic_core\n"
+            "import fastapi\n"
+            "import uvicorn\n"
+            "import fcc_ios_runtime\n"
+            "print('FCC embedded CPython', sys.version)\n"
+            "print('pydantic-core', pydantic_core.__version__)\n"
+            "print('FastAPI', fastapi.__version__)\n"
         );
         if (result != 0) {
             NSString *message = FCCCurrentPythonError();
