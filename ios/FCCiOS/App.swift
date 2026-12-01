@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 
 @main
 struct FCCiOSApp: App {
@@ -51,6 +52,14 @@ struct ContentView: View {
                             }
                         }
 
+                        Section("ツール") {
+                            NavigationLink {
+                                PythonTerminalView(runtime: runtime)
+                            } label: {
+                                Label("Pythonターミナル", systemImage: "terminal")
+                            }
+                        }
+
                         Section("移植状況") {
                             Label("iOSアプリ基盤", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
@@ -76,7 +85,13 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if adminURL != nil {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        NavigationLink {
+                            PythonTerminalView(runtime: runtime)
+                        } label: {
+                            Image(systemName: "terminal")
+                        }
+                        .accessibilityLabel("Pythonターミナル")
                         Button("ホーム") { adminURL = nil }
                     }
                 }
@@ -320,4 +335,118 @@ struct AdminWebView: UIViewRepresentable {
       }
     })();
     """#
+}
+
+struct PythonTerminalView: View {
+    let runtime: FCCPythonRuntime
+
+    @State private var source = "print('Hello, FCC')\\n\\n# 変数は次の実行でも保持されます\\nvalue = 6 * 7\\nvalue"
+    @State private var output = ""
+    @State private var isRunning = false
+    @State private var outputTimer: Timer?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("出力", systemImage: "text.alignleft")
+                    .font(.headline)
+                Spacer()
+                Button("コピー") {
+                    UIPasteboard.general.string = output
+                }
+                .disabled(output.isEmpty)
+                Button("消去") {
+                    output = ""
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+
+            ScrollView {
+                Text(output.isEmpty ? "実行結果がここに表示されます。" : output)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(output.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding()
+            }
+            .background(Color(uiColor: .secondarySystemBackground))
+
+            Divider()
+
+            HStack {
+                Text("Pythonコード")
+                    .font(.headline)
+                Spacer()
+                if isRunning {
+                    ProgressView("実行中")
+                        .font(.caption)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 10)
+
+            TextEditor(text: $source)
+                .font(.system(.body, design: .monospaced))
+                .frame(minHeight: 150)
+                .padding(.horizontal, 8)
+
+            HStack {
+                Text("CPython 3.14 • 同一セッションで変数を保持")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    runCode()
+                } label: {
+                    Label("実行", systemImage: "play.fill")
+                        .frame(minWidth: 88)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isRunning || source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding()
+        }
+        .navigationTitle("Pythonターミナル")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            outputTimer?.invalidate()
+            outputTimer = nil
+        }
+    }
+
+    private func runCode() {
+        guard !isRunning else { return }
+        isRunning = true
+        output = ""
+        outputTimer?.invalidate()
+        outputTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+            output = runtime.readConsoleOutput()
+        }
+
+        let code = source
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try runtime.start()
+                var executionError: NSError?
+                _ = runtime.executePython(code, error: &executionError)
+                if let executionError { throw executionError }
+                DispatchQueue.main.async {
+                    output = runtime.readConsoleOutput()
+                    outputTimer?.invalidate()
+                    outputTimer = nil
+                    isRunning = false
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    output = runtime.readConsoleOutput()
+                    if !output.isEmpty { output += "\n" }
+                    output += "実行エラー: \\(error.localizedDescription)"
+                    outputTimer?.invalidate()
+                    outputTimer = nil
+                    isRunning = false
+                }
+            }
+        }
+    }
 }
