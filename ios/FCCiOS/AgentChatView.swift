@@ -598,6 +598,10 @@ struct AgentChatView: View {
     private func resumeWorkspaceAccess() {
         guard let workspaceURL, !workspaceHasAccess else { return }
         workspaceHasAccess = workspaceURL.startAccessingSecurityScopedResource()
+        if !workspaceHasAccess && !FileManager.default.isReadableFile(atPath: workspaceURL.path) {
+            self.workspaceURL = nil
+            errorMessage = "作業フォルダーへのアクセス権を再取得できませんでした。もう一度選択してください。"
+        }
     }
 
     private func releaseWorkspaceAccess() {
