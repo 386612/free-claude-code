@@ -776,13 +776,16 @@
           context.setBusy(true);
           context.message("");
           try {
-            const result = await api(`${base}/folder-picker`, {
-              method: "POST",
-              body: JSON.stringify({ initial_path: initial || null }),
-              signal: context.signal,
-            });
+            const nativePicker = window.webkit?.messageHandlers?.fccFolderPicker;
+            const result = nativePicker
+              ? await nativePicker.postMessage({ initial_path: initial || null })
+              : await api(`${base}/folder-picker`, {
+                  method: "POST",
+                  body: JSON.stringify({ initial_path: initial || null }),
+                  signal: context.signal,
+                });
             if (context.isOpen()) {
-              if (result.path !== null) setFolder(result.path);
+              if (result?.path != null) setFolder(result.path);
               context.message("");
             }
           } catch (failure) {
