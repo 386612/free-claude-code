@@ -403,6 +403,7 @@ struct AgentChatView: View {
         }
         var history = claudeHistory
         history.append(["role": "user", "content": prompt])
+        claudeHistory = history
 
         for _ in 0..<8 {
             var request = makeRequest(url: url, method: "POST")
