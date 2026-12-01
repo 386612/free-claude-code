@@ -1,0 +1,159 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-port
+    paths:
+      - "ios/**"
+      - "src/free_claude_code/**"
+      - ".github/workflows/ios-ipa.yml"
+  pull_request:
+    branches:
+      - ios-port
+    paths:
+      - "ios/**"
+      - "src/free_claude_code/**"
+      - ".github/workflows/ios-ipa.yml"
+
+concurrency:
+  group: fcc-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout FCC
+        uses: actions/checkout@v4
+
+      - name: Set up host Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.10"
+
+      - name: Set up Rust for iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Build CPython 3.14.10 for iOS
+        run: |
+          git clone --depth 1 --branch v3.14.10 https://github.com/python/cpython.git "$RUNNER_TEMP/cpython"
+          cd "$RUNNER_TEMP/cpython"
+          python3 Apple build iOS all
+          mkdir -p "$GITHUB_WORKSPACE/ios"
+          cp -R cross-build/iOS/Python.xcframework "$GITHUB_WORKSPACE/ios/Python.xcframework"
+
+      - name: Build pydantic-core for iOS device
+        env:
+          PYO3_CROSS: "1"
+          PYO3_CROSS_PYTHON_VERSION: "3.14"
+          PYO3_CROSS_PYTHON_IMPLEMENTATION: "CPython"
+          PYO3_BUILD_EXTENSION_MODULE: "1"
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pydantic-sdist" "$RUNNER_TEMP/pydantic-source"
+          python -m pip download --no-deps --no-binary=:all: --dest "$RUNNER_TEMP/pydantic-sdist" "pydantic-core==2.50.4"
+          SDIST="$(find "$RUNNER_TEMP/pydantic-sdist" -maxdepth 1 -name 'pydantic_core-*.tar.gz' -print -quit)"
+          test -n "$SDIST"
+          tar -xzf "$SDIST" -C "$RUNNER_TEMP/pydantic-source" --strip-components=1
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          PYTHON_FRAMEWORK_BINARY="$(find "$GITHUB_WORKSPACE/ios/Python.xcframework" -path '*/ios-arm64/Python.framework/Python' -print -quit)"
+          test -f "$PYTHON_FRAMEWORK_BINARY"
+          lipo "$PYTHON_FRAMEWORK_BINARY" -verify_arch arm64
+          mkdir -p "$RUNNER_TEMP/python-link"
+          ln -sf "$PYTHON_FRAMEWORK_BINARY" "$RUNNER_TEMP/python-link/libpython3.14.dylib"
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$RUNNER_TEMP/python-link"
+          echo "Using iOS arm64 Python framework: $PYTHON_FRAMEWORK_BINARY"
+          otool -D "$PYTHON_FRAMEWORK_BINARY"
+          cd "$RUNNER_TEMP/pydantic-source"
+          cargo build --release --lib --target aarch64-apple-ios --features pyo3/extension-module
+          EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f -name '*.dylib' -print -quit)"
+          test -n "$EXTENSION"
+          PACKAGE_DIR="$(find . -type f -path '*/pydantic_core/__init__.py' -print -quit | sed 's|/pydantic_core/__init__.py$||')"
+          test -n "$PACKAGE_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/ios/python-packages"
+          cp -R "$PACKAGE_DIR/pydantic_core" "$GITHUB_WORKSPACE/ios/python-packages/"
+          cp "$EXTENSION" "$GITHUB_WORKSPACE/ios/python-packages/pydantic_core/_pydantic_core.so"
+          test -f "$GITHUB_WORKSPACE/ios/python-packages/pydantic_core/__init__.py"
+          test -f "$GITHUB_WORKSPACE/ios/python-packages/pydantic_core/_pydantic_core.so"
+
+      - name: Bundle FCC Python sources
+        run: |
+          mkdir -p ios/python-packages
+          cp -R src/free_claude_code ios/python-packages/
+
+      - name: Bundle pure-Python runtime dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fcc-pure-wheels" ios/python-packages
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          lock = tomllib.loads(Path("uv.lock").read_text())
+          requirements = set()
+          for package in lock.get("package", []):
+              if any(
+                  wheel.get("url", "").rsplit("/", 1)[-1].endswith(
+                      ("-py3-none-any.whl", "-py2.py3-none-any.whl")
+                  )
+                  for wheel in package.get("wheels", [])
+              ):
+                  requirements.add(f"{package['name']}=={package['version']}")
+          output = Path(os.environ["RUNNER_TEMP"]) / "fcc-pure-requirements.txt"
+          output.write_text("\n".join(sorted(requirements)) + "\n")
+          print(f"Found {len(requirements)} locked packages with universal wheels")
+          PY
+          while IFS= read -r requirement; do
+            [ -n "$requirement" ] || continue
+            if ! python -m pip download --no-deps --only-binary=:all: --platform any --python-version 3.14 --implementation py --abi none --dest "$RUNNER_TEMP/fcc-pure-wheels" "$requirement"; then
+              echo "::warning::Could not download universal wheel for $requirement"
+            fi
+          done < "$RUNNER_TEMP/fcc-pure-requirements.txt"
+          for wheel in "$RUNNER_TEMP"/fcc-pure-wheels/*.whl; do
+            [ -f "$wheel" ] || continue
+            python -m pip install --no-deps --no-compile --target ios/python-packages "$wheel"
+          done
+          echo "Bundled universal wheel count: $(find "$RUNNER_TEMP/fcc-pure-wheels" -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build unsigned app archive
+        run: |
+          xcodebuild \
+            -project ios/FCCiOS.xcodeproj \
+            -scheme FCCiOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/FCCiOS.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/FCCiOS.xcarchive/Products/Applications/FCC.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/FCC-iOS-unsigned.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FCC-iOS-unsigned
+          path: FCC-iOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
