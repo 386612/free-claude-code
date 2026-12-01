@@ -84,7 +84,6 @@ struct AgentChatView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoadingModels || isSending)
-                    .accessibilityLabel("会話を新規作成")
                 }
 
                 if models.isEmpty {
