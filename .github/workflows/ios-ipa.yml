@@ -2,6 +2,13 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ios-port
+    paths:
+      - "ios/**"
+      - "src/free_claude_code/**"
+      - ".github/workflows/ios-ipa.yml"
 
 concurrency:
   group: fcc-ios-ipa-${{ github.ref }}
@@ -279,8 +286,12 @@ jobs:
             ### このビルドの要点
             - CPython 3.14.10を組み込んだiOSアプリ
             - FCCのPythonソースと対応依存パッケージを同梱
+            - 初期画面・Web・ターミナル・Claude・Codexの5タブ構成
+            - ClaudeはMessages API、CodexはResponses APIを使用
+            - iOSフォルダー選択と作業フォルダー内のファイル操作に対応
+            - ファイルの新規作成・上書きはアプリ内で毎回承認
             - iOS arm64向け・未署名IPA
-            - 管理画面は日本語の基本表示に対応
+            - 管理画面の基本的な日本語表示に対応
 
             ### ビルド情報
             - ビルド番号: ${{ github.run_number }}
@@ -288,6 +299,7 @@ jobs:
             - ワークフロー: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             ### 注意事項
-            - このリリースは実機での全機能動作を保証するものではありません。
-            - FCCサーバーの起動、CLI連携、フォルダー選択などには未対応・検証待ちの機能があります。
+            - 実機での全機能動作は未検証です。
+            - Claude/CodexタブはFCC APIを使うアプリ内エージェントで、公式CLIは起動しません。
+            - 任意のシェルコマンド実行やプロジェクトのテスト実行には未対応です。
             - 署名済みアプリではありません。
