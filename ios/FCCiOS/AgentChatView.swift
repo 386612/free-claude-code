@@ -535,69 +535,11 @@ struct AgentChatView: View {
         guard let body = String(data: data, encoding: .utf8) else {
             throw apiError(message: "Codex APIからUTF-8のストリームが返りませんでした。")
         }
-
-        if let jsonData = body.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
-            if let nestedError = json["error"] as? [String: Any] {
-                throw apiError(message: nestedError["message"] as? String ?? "Codex APIリクエストに失敗しました。")
-            }
-            return json
+        do {
+            return try FCCResponsesStreamParser.parse(body)
+        } catch {
+            throw apiError(message: error.localizedDescription)
         }
-
-        var eventType: String?
-        var dataLines: [String] = []
-        var completedResponse: [String: Any]?
-        var failureMessage: String?
-
-        func consumeEvent() {
-            defer {
-                eventType = nil
-                dataLines = []
-            }
-            guard !dataLines.isEmpty else { return }
-            let payloadText = dataLines.joined(separator: "\n")
-            guard payloadText != "[DONE]",
-                  let payloadData = payloadText.data(using: .utf8),
-                  let payload = (try? JSONSerialization.jsonObject(with: payloadData)) as? [String: Any]
-            else { return }
-
-            switch eventType ?? (payload["type"] as? String ?? "") {
-            case "response.completed":
-                completedResponse = payload["response"] as? [String: Any] ?? payload
-            case "response.failed", "error":
-                let responseObject = payload["response"] as? [String: Any] ?? payload
-                let nestedError = responseObject["error"] as? [String: Any]
-                    ?? payload["error"] as? [String: Any]
-                failureMessage = nestedError?["message"] as? String
-                    ?? responseObject["message"] as? String
-                    ?? "Codex応答の生成に失敗しました。"
-            case "response.incomplete":
-                let responseObject = payload["response"] as? [String: Any] ?? payload
-                failureMessage = (responseObject["incomplete_details"] as? [String: Any])?["reason"] as? String
-                    ?? "Codex応答が途中で終了しました。"
-            default:
-                break
-            }
-        }
-
-        for line in body.components(separatedBy: .newlines) {
-            if line.isEmpty {
-                consumeEvent()
-            } else if line.hasPrefix("event:") {
-                eventType = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("data:") {
-                dataLines.append(String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces))
-            }
-        }
-        consumeEvent()
-
-        if let failureMessage {
-            throw apiError(message: failureMessage)
-        }
-        guard let completedResponse else {
-            throw apiError(message: "Codexストリームにresponse.completedイベントがありません。")
-        }
-        return completedResponse
     }
 
     @MainActor
