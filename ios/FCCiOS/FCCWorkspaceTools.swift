@@ -80,11 +80,12 @@ enum FCCWorkspaceTools {
             }
             let entries = try FileManager.default.contentsOfDirectory(
                 at: folder,
-                includingPropertiesForKeys: [.isDirectoryKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
                 options: [.skipsHiddenFiles]
             )
             let names = try entries
                 .filter { ![".git", "node_modules", ".venv", "__pycache__"].contains($0.lastPathComponent) }
+                .filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true }
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
                 .prefix(200)
                 .map { url -> String in
@@ -138,7 +139,7 @@ enum FCCWorkspaceTools {
             }
             let enumerator = FileManager.default.enumerator(
                 at: workspace,
-                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             )
             var matches: [String] = []
@@ -148,8 +149,10 @@ enum FCCWorkspaceTools {
                     enumerator?.skipDescendants()
                     continue
                 }
-                let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard values?.isRegularFile == true, (values?.fileSize ?? 0) <= 1_000_000 else {
+                let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+                guard values?.isRegularFile == true,
+                      values?.isSymbolicLink != true,
+                      (values?.fileSize ?? 0) <= 1_000_000 else {
                     continue
                 }
                 inspected += 1
@@ -172,8 +175,9 @@ enum FCCWorkspaceTools {
               !relativePath.split(separator: "/", omittingEmptySubsequences: false).contains("..") else {
             throw toolError("絶対パスと親フォルダーへの移動は許可されていません。")
         }
-        let root = workspace.standardizedFileURL
+        let root = workspace.resolvingSymlinksInPath().standardizedFileURL
         let candidate = root.appendingPathComponent(relativePath).standardizedFileURL
+            .resolvingSymlinksInPath()
         let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
         guard candidate.path == root.path || candidate.path.hasPrefix(prefix) else {
             throw toolError("作業フォルダー外へのアクセスは許可されていません。")
