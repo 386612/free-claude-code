@@ -72,6 +72,9 @@ enum FCCWorkspaceTools {
         switch name {
         case "list_files":
             let path = arguments["path"] as? String ?? ""
+            guard !isSensitivePath(path) else {
+                throw toolError("機密情報を含む可能性があるフォルダーは一覧表示できません。")
+            }
             let folder = try resolve(path, in: workspace)
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
@@ -182,7 +185,7 @@ enum FCCWorkspaceTools {
 
     private static func isSensitivePath(_ path: String) -> Bool {
         let components = path.split(separator: "/").map { $0.lowercased() }
-        let blockedDirectories: Set<String> = [".git", ".ssh", ".aws", ".azure"]
+        let blockedDirectories: Set<String> = [".git", ".ssh", ".aws", ".azure", ".config"]
         if components.contains(where: { blockedDirectories.contains($0) }) {
             return true
         }
@@ -190,11 +193,11 @@ enum FCCWorkspaceTools {
         if name == ".env" || (name.hasPrefix(".env.") && name != ".env.example") {
             return true
         }
-        let blockedSuffixes = [".pem", ".key", ".p12", ".pfx", ".mobileprovision"]
+        let blockedSuffixes = [".pem", ".key", ".p8", ".der", ".p12", ".pfx", ".mobileprovision"]
         if blockedSuffixes.contains(where: { name.hasSuffix($0) }) {
             return true
         }
-        return [".netrc", ".npmrc", ".pypirc", "credentials.json", "id_rsa", "id_ed25519", ".git-credentials"].contains(name)
+        return [".netrc", ".npmrc", ".pypirc", "credentials.json", "secrets.json", "secret.json", "token.json", "auth.json", "oauth.json", "id_rsa", "id_ed25519", ".git-credentials"].contains(name)
     }
 
     private static func resolve(_ relativePath: String, in workspace: URL) throws -> URL {
