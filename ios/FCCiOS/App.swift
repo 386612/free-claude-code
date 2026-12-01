@@ -75,7 +75,7 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if adminURL != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button("ホーム") { adminURL = nil }
                     }
                 }
@@ -125,6 +125,15 @@ struct AdminWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        let contentController = WKUserContentController()
+        contentController.addUserScript(
+            WKUserScript(
+                source: Self.japaneseLocalizationScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: false
+            )
+        )
+        configuration.userContentController = contentController
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         webView.load(URLRequest(url: url))
@@ -136,4 +145,167 @@ struct AdminWebView: UIViewRepresentable {
             webView.load(URLRequest(url: url))
         }
     }
+
+    private static let japaneseLocalizationScript = #"""
+    (() => {
+      const translations = [
+        ["Checking account status", "アカウント状態を確認中"],
+        ["Connected Accounts", "接続済みアカウント"],
+        ["Keyboard shortcuts", "キーボードショートカット"],
+        ["Custom providers", "カスタムプロバイダー"],
+        ["Cloud Providers", "クラウドプロバイダー"],
+        ["Local Providers", "ローカルプロバイダー"],
+        ["OAuth Providers", "OAuthプロバイダー"],
+        ["Provider Settings", "プロバイダー設定"],
+        ["Code Sessions", "コードセッション"],
+        ["Model Config", "モデル設定"],
+        ["Save changes", "変更を保存"],
+        ["Not configured", "未設定"],
+        ["Not connected", "未接続"],
+        ["Documentation", "ドキュメント"],
+        ["Appearance", "外観"],
+        ["Authentication", "認証"],
+        ["Configuration", "設定"],
+        ["Integrations", "連携"],
+        ["Messaging", "メッセージング"],
+        ["Dashboard", "ダッシュボード"],
+        ["Disconnect", "切断"],
+        ["Connected", "接続済み"],
+        ["Configured", "設定済み"],
+        ["Providers", "プロバイダー"],
+        ["Provider", "プロバイダー"],
+        ["Settings", "設定"],
+        ["General", "一般"],
+        ["Advanced", "詳細設定"],
+        ["Account", "アカウント"],
+        ["Language", "言語"],
+        ["Keyboard", "キーボード"],
+        ["Enabled", "有効"],
+        ["Disabled", "無効"],
+        ["Loading", "読み込み中"],
+        ["Configure", "設定"],
+        ["Connect", "接続"],
+        ["Cancel", "キャンセル"],
+        ["Apply", "適用"],
+        ["Save", "保存"],
+        ["Retry", "再試行"],
+        ["Close", "閉じる"],
+        ["Delete", "削除"],
+        ["Remove", "削除"],
+        ["Refresh", "更新"],
+        ["Search", "検索"],
+        ["Status", "状態"],
+        ["Model", "モデル"],
+        ["API Keys", "APIキー"],
+        ["API Key", "APIキー"],
+        ["Base URL", "ベースURL"],
+        ["Description", "説明"],
+        ["Default", "既定"],
+        ["Usage", "使用状況"],
+        ["Requests", "リクエスト"],
+        ["Tokens", "トークン"],
+        ["Logs", "ログ"],
+        ["Error", "エラー"],
+        ["Success", "成功"],
+        ["Warning", "警告"],
+        ["Back", "戻る"],
+        ["Next", "次へ"],
+        ["Previous", "前へ"],
+        ["Home", "ホーム"],
+        ["Create", "作成"],
+        ["Update", "更新"],
+        ["Test", "テスト"],
+        ["Reset", "リセット"],
+        ["Select", "選択"],
+        ["Choose", "選択"],
+        ["Browse", "参照"],
+        ["Folder", "フォルダー"],
+        ["Path", "パス"],
+        ["Server", "サーバー"],
+        ["Port", "ポート"],
+        ["Host", "ホスト"],
+        ["Version", "バージョン"],
+        ["Theme", "テーマ"],
+        ["Light", "ライト"],
+        ["Dark", "ダーク"],
+        ["System", "システム"],
+        ["Send", "送信"],
+        ["Message", "メッセージ"],
+        ["New chat", "新しいチャット"],
+        ["Clear", "クリア"],
+        ["Copy", "コピー"],
+        ["Copied", "コピーしました"],
+        ["Run", "実行"],
+        ["Stop", "停止"],
+        ["Start", "開始"],
+        ["Restart", "再起動"],
+        ["Edit", "編集"],
+        ["Add", "追加"],
+        ["Name", "名前"],
+        ["Time", "時間"],
+        ["Cost", "コスト"],
+        ["URL", "URL"],
+        ["Admin", "管理"],
+        ["Help", "ヘルプ"]
+      ];
+
+      const translate = (value) => {
+        let result = value;
+        for (const [english, japanese] of translations) {
+          result = result.replaceAll(english, japanese);
+        }
+        return result;
+      };
+
+      const translateElement = (element) => {
+        if (!(element instanceof Element)) return;
+        if (element.closest("script,style,code,pre,textarea,input,[contenteditable='true']")) return;
+        for (const attribute of ["placeholder", "title", "aria-label"]) {
+          const value = element.getAttribute(attribute);
+          if (value) {
+            const localized = translate(value);
+            if (localized !== value) element.setAttribute(attribute, localized);
+          }
+        }
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          if (node.parentElement?.closest("script,style,code,pre,textarea,input,[contenteditable='true']")) continue;
+          const value = node.nodeValue || "";
+          const localized = translate(value);
+          if (localized !== value) node.nodeValue = localized;
+        }
+      };
+
+      const apply = () => translateElement(document.body);
+      apply();
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type === "characterData") {
+            const value = record.target.nodeValue || "";
+            const localized = translate(value);
+            if (localized !== value) record.target.nodeValue = localized;
+          }
+          for (const node of record.addedNodes || []) {
+            if (node.nodeType === Node.ELEMENT_NODE) translateElement(node);
+            else if (node.nodeType === Node.TEXT_NODE) {
+              const value = node.nodeValue || "";
+              const localized = translate(value);
+              if (localized !== value) node.nodeValue = localized;
+            }
+          }
+          if (record.type === "attributes") translateElement(record.target);
+        }
+      });
+      if (document.documentElement) {
+        observer.observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ["placeholder", "title", "aria-label"]
+        });
+      }
+    })();
+    """#
 }
