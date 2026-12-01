@@ -119,6 +119,47 @@ jobs:
           lipo "$GITHUB_WORKSPACE/ios/python-packages/rpds.so" -verify_arch arm64
           echo "Built and verified rpds-py for iOS arm64"
 
+      - name: Build jiter for iOS device
+        env:
+          PYO3_CROSS: "1"
+          PYO3_CROSS_PYTHON_VERSION: "3.14"
+          PYO3_CROSS_PYTHON_IMPLEMENTATION: "CPython"
+          PYO3_BUILD_EXTENSION_MODULE: "1"
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jiter-sdist" "$RUNNER_TEMP/jiter-source"
+          python - <<'PY'
+          import hashlib
+          import urllib.request
+          from pathlib import Path
+
+          url = "https://files.pythonhosted.org/packages/1d/1f/10936e16d8860c70698a1aa939a46aa0224813b782bce4e000e637da0b2d/jiter-0.16.0.tar.gz"
+          expected = "7b24c3492c5f4f84a37946ad9cf504910cf6a782d6a4e0689b6673c5894b4a1c"
+          destination = Path(__import__("os").environ["RUNNER_TEMP"]) / "jiter-sdist" / "jiter-0.16.0.tar.gz"
+          urllib.request.urlretrieve(url, destination)
+          actual = hashlib.sha256(destination.read_bytes()).hexdigest()
+          if actual != expected:
+              raise SystemExit(f"SHA256 mismatch for {destination.name}")
+          print(f"Verified jiter sdist SHA256: {actual}")
+          PY
+          tar -xzf "$RUNNER_TEMP/jiter-sdist/jiter-0.16.0.tar.gz" -C "$RUNNER_TEMP/jiter-source" --strip-components=1
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          PYTHON_FRAMEWORK_BINARY="$(find "$GITHUB_WORKSPACE/ios/Python.xcframework" -path '*/ios-arm64/Python.framework/Python' -print -quit)"
+          test -f "$PYTHON_FRAMEWORK_BINARY"
+          lipo "$PYTHON_FRAMEWORK_BINARY" -verify_arch arm64
+          mkdir -p "$RUNNER_TEMP/python-link"
+          ln -sf "$PYTHON_FRAMEWORK_BINARY" "$RUNNER_TEMP/python-link/libpython3.14.dylib"
+          export RUSTFLAGS="${RUSTFLAGS:-} -L native=$RUNNER_TEMP/python-link"
+          cd "$RUNNER_TEMP/jiter-source"
+          cargo build --release --manifest-path crates/jiter-python/Cargo.toml --target aarch64-apple-ios --features extension-module,pyo3/extension-module
+          EXTENSION="$(find target/aarch64-apple-ios/release -maxdepth 1 -type f -name 'libjiter_python.dylib' -print -quit)"
+          test -n "$EXTENSION"
+          mkdir -p "$GITHUB_WORKSPACE/ios/python-packages"
+          cp "$EXTENSION" "$GITHUB_WORKSPACE/ios/python-packages/jiter.so"
+          lipo "$GITHUB_WORKSPACE/ios/python-packages/jiter.so" -verify_arch arm64
+          echo "Built and verified jiter for iOS arm64"
+          
       - name: Bundle FCC Python sources
         run: |
           mkdir -p ios/python-packages
@@ -240,13 +281,18 @@ jobs:
           test -f "$SOURCE_PACKAGES/pydantic_core/__init__.py"
           test -f "$SOURCE_PACKAGES/pydantic_core/_pydantic_core.so"
           test -f "$SOURCE_PACKAGES/rpds.so"
+          test -f "$SOURCE_PACKAGES/jiter.so"
+          test -f "$SOURCE_PACKAGES/certifi/cacert.pem"
           # Use a deterministic bundle-root location regardless of XcodeGen resource placement.
           mkdir -p "$APP_PATH/python-packages"
           ditto "$SOURCE_PACKAGES" "$APP_PATH/python-packages"
           test -f "$APP_PATH/python-packages/pydantic_core/__init__.py"
           test -f "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so"
           test -f "$APP_PATH/python-packages/rpds.so"
+          test -f "$APP_PATH/python-packages/jiter.so"
+          test -f "$APP_PATH/python-packages/certifi/cacert.pem"
           lipo "$APP_PATH/python-packages/rpds.so" -verify_arch arm64
+          lipo "$APP_PATH/python-packages/jiter.so" -verify_arch arm64
           lipo "$APP_PATH/python-packages/pydantic_core/_pydantic_core.so" -verify_arch arm64
           echo "Verified bundled pydantic_core:"
           ls -l "$APP_PATH/python-packages/pydantic_core/"
