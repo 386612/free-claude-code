@@ -58,9 +58,10 @@ struct ContentView: View {
                                 .foregroundStyle(.green)
                             Label("純Python依存パッケージ", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                            Label("FCC APIサーバー", systemImage: "hourglass")
-                            Label("管理画面の日本語化", systemImage: "clock")
-                            Label("iOS非対応機能の移植", systemImage: "clock")
+                            Label("FCC APIサーバー（実機確認待ち）", systemImage: "hourglass")
+                            Label("管理画面の日本語化（基本対応）", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Label("CLI連携・フォルダー選択のiOS対応", systemImage: "clock")
                         }
 
                         Section {
