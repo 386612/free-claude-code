@@ -56,7 +56,10 @@ static NSString *FCCCurrentPythonError(void) {
                 " import uvicorn\n"
                 " import fcc_ios_runtime\n"
                 "except BaseException:\n"
-                " open(__import__('os').path.join(__import__('os').path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc())\n"
+                " import os\n"
+                " details = ['[iOS Python diagnostics]', 'sys.executable=' + repr(sys.executable), 'sys.path=' + repr(sys.path)]\n"
+                " details += ['package check ' + p + ': ' + str(os.path.exists(os.path.join(p, 'pydantic_core', '__init__.py'))) for p in sys.path]\n"
+                " open(os.path.join(os.path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc() + '\\n' + '\\n'.join(details))\n"
                 " raise\n"
             );
             if (retryResult != 0) {
@@ -93,8 +96,8 @@ static NSString *FCCCurrentPythonError(void) {
         // Resolve bundled Python packages from the app resource directory, with layout fallbacks.
         NSString *resourceRoot = NSBundle.mainBundle.resourcePath ?: bundle;
         NSArray<NSString *> *packageSearchPaths = @[
-            [resourceRoot stringByAppendingPathComponent:@"python-packages"],
             [bundle stringByAppendingPathComponent:@"python-packages"],
+            [resourceRoot stringByAppendingPathComponent:@"python-packages"],
             [[bundle stringByAppendingPathComponent:@"Resources"] stringByAppendingPathComponent:@"python-packages"]
         ];
         NSString *packagesPath = packageSearchPaths.firstObject;
