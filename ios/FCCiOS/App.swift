@@ -12,7 +12,16 @@ struct FCCiOSApp: App {
     }
 }
 
+private enum MainTab: Hashable {
+    case home
+    case web
+    case terminal
+    case claude
+    case codex
+}
+
 struct ContentView: View {
+    @State private var selectedTab: MainTab = .home
     @State private var pythonStatus = "未初期化"
     @State private var serverStatus = "停止中"
     @State private var isStarting = false
@@ -20,88 +29,149 @@ struct ContentView: View {
     @State private var errorMessage: String?
     private let runtime = FCCPythonRuntime()
 
+    private var codeURL: URL? {
+        guard let adminURL,
+              var components = URLComponents(url: adminURL, resolvingAgainstBaseURL: false)
+        else { return nil }
+        components.path = "/admin/code"
+        return components.url
+    }
+
     var body: some View {
-        NavigationStack {
-            Group {
+        TabView(selection: $selectedTab) {
+            NavigationStack {
+                homeScreen
+            }
+            .tabItem {
+                Label("初期画面", systemImage: "house")
+            }
+            .tag(MainTab.home)
+
+            NavigationStack {
                 if let adminURL {
                     AdminWebView(url: adminURL)
                         .ignoresSafeArea(edges: .bottom)
+                        .navigationTitle("Web")
+                        .navigationBarTitleDisplayMode(.inline)
                 } else {
-                    List {
-                        Section("実行環境") {
-                            LabeledContent("組み込み Python", value: pythonStatus)
-                            LabeledContent("FCC サーバー", value: serverStatus)
-                            Button {
-                                startFCC()
-                            } label: {
-                                HStack {
-                                    if isStarting {
-                                        ProgressView()
-                                    }
-                                    Text(isStarting ? "起動しています…" : (serverStatus == "稼働中" ? "管理画面を開く" : "FCCを起動"))
-                                }
-                            }
-                            .disabled(isStarting || serverStatus == "起動中")
-                        }
-
-                        if let errorMessage {
-                            Section("起動エラー") {
-                                Text(errorMessage)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-                            }
-                        }
-
-                        Section("ツール") {
-                            NavigationLink {
-                                PythonTerminalView(runtime: runtime)
-                            } label: {
-                                Label("Pythonターミナル", systemImage: "terminal")
-                            }
-                        }
-
-                        Section("移植状況") {
-                            Label("iOSアプリ基盤", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Label("CPython 3.14.10", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Label("純Python依存パッケージ", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Label("FCC APIサーバー（実機確認待ち）", systemImage: "hourglass")
-                            Label("管理画面の日本語化（基本対応）", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Label("CLI連携・フォルダー選択のiOS対応", systemImage: "clock")
-                        }
-
-                        Section {
-                            Text("サーバーはこのアプリ内で起動し、管理画面はローカル接続で表示します。初回起動には時間がかかる場合があります。")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    ServerGateView(
+                        title: "FCC管理画面",
+                        description: "FCCサーバーを起動すると、管理画面をここに表示します。",
+                        serverStatus: serverStatus,
+                        isStarting: isStarting,
+                        errorMessage: errorMessage,
+                        startAction: startFCC
+                    )
+                    .navigationTitle("Web")
                 }
             }
-            .navigationTitle("Free Claude Code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if adminURL != nil {
-                    ToolbarItemGroup(placement: .navigationBarTrailing) {
-                        NavigationLink {
-                            PythonTerminalView(runtime: runtime)
-                        } label: {
-                            Image(systemName: "terminal")
-                        }
-                        .accessibilityLabel("Pythonターミナル")
-                        Button("ホーム") { adminURL = nil }
-                    }
+            .tabItem {
+                Label("Web", systemImage: "globe")
+            }
+            .tag(MainTab.web)
+
+            NavigationStack {
+                PythonTerminalView(runtime: runtime)
+            }
+            .tabItem {
+                Label("ターミナル", systemImage: "terminal")
+            }
+            .tag(MainTab.terminal)
+
+            NavigationStack {
+                RemoteAgentWebView(url: URL(string: "https://claude.ai/new")!)
+                    .ignoresSafeArea(edges: .bottom)
+                    .navigationTitle("Claude")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+            .tabItem {
+                Label("Claude", systemImage: "bubble.left.and.bubble.right")
+            }
+            .tag(MainTab.claude)
+
+            NavigationStack {
+                if let codeURL {
+                    AdminWebView(url: codeURL)
+                        .ignoresSafeArea(edges: .bottom)
+                        .navigationTitle("Codex")
+                        .navigationBarTitleDisplayMode(.inline)
+                } else {
+                    ServerGateView(
+                        title: "Codexコードセッション",
+                        description: "FCCサーバーを起動すると、FCCのコードセッション画面を表示します。現在のiOS版ではCodex CLI実行環境の移植が別途必要です。",
+                        serverStatus: serverStatus,
+                        isStarting: isStarting,
+                        errorMessage: errorMessage,
+                        startAction: startFCC
+                    )
+                    .navigationTitle("Codex")
                 }
             }
-            .environment(\.locale, Locale(identifier: "ja"))
+            .tabItem {
+                Label("Codex", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+            .tag(MainTab.codex)
         }
+        .environment(\.locale, Locale(identifier: "ja"))
+    }
+
+    private var homeScreen: some View {
+        List {
+            Section("実行環境") {
+                LabeledContent("組み込み Python", value: pythonStatus)
+                LabeledContent("FCC サーバー", value: serverStatus)
+                Button {
+                    startFCC()
+                } label: {
+                    HStack {
+                        if isStarting {
+                            ProgressView()
+                        }
+                        Text(isStarting ? "起動しています…" : (serverStatus == "稼働中" ? "管理画面を開く" : "FCCを起動"))
+                    }
+                }
+                .disabled(isStarting || serverStatus == "起動中")
+            }
+
+            if let errorMessage {
+                Section("起動エラー") {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+            }
+
+            Section("機能") {
+                Label("Web管理画面", systemImage: "globe")
+                Label("組み込みPythonターミナル", systemImage: "terminal")
+                Label("Claude Web", systemImage: "bubble.left.and.bubble.right")
+                Label("FCCコードセッション（Codex）", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+
+            Section("移植状況") {
+                Label("iOSアプリ基盤", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Label("CPython 3.14.10", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Label("純Python依存パッケージ", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Label("FCC APIサーバー（実機確認待ち）", systemImage: "hourglass")
+                Label("iOS用Claude/Codexエージェント実行基盤", systemImage: "clock")
+            }
+
+            Section {
+                Text("FCCサーバーはアプリ内で起動します。ClaudeタブはClaude Webを表示し、CodexタブはFCCのコードセッション画面を表示します。iOS上でのCLI互換実行は別途対応が必要です。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Free Claude Code")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func startFCC() {
+        guard !isStarting, serverStatus != "稼働中" else { return }
         isStarting = true
         errorMessage = nil
         DispatchQueue.global(qos: .userInitiated).async {
@@ -114,7 +184,7 @@ struct ContentView: View {
                 var serverError: NSError?
                 let port = runtime.startServer(error: &serverError)
                 if let serverError { throw serverError }
-                guard port > 0, let url = URL(string: "http://127.0.0.1:\(port)/admin") else {
+                guard port > 0, let url = URL(string: "http://127.0.0.1:\\(port)/admin") else {
                     throw NSError(
                         domain: "FCCiOS",
                         code: 1,
@@ -133,6 +203,66 @@ struct ContentView: View {
                     isStarting = false
                 }
             }
+        }
+    }
+}
+
+private struct ServerGateView: View {
+    let title: String
+    let description: String
+    let serverStatus: String
+    let isStarting: Bool
+    let errorMessage: String?
+    let startAction: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 42))
+                .foregroundStyle(.secondary)
+            Text(title)
+                .font(.title3.weight(.semibold))
+            Text(description)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            LabeledContent("FCCサーバー", value: serverStatus)
+                .padding(.horizontal)
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .padding(.horizontal)
+            }
+            Button(action: startAction) {
+                if isStarting {
+                    ProgressView("起動しています…")
+                } else {
+                    Label("FCCを起動", systemImage: "play.fill")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isStarting || serverStatus == "稼働中")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct RemoteAgentWebView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = WKWebView(frame: .zero)
+        webView.allowsBackForwardNavigationGestures = true
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {
+        if webView.url == nil {
+            webView.load(URLRequest(url: url))
         }
     }
 }
