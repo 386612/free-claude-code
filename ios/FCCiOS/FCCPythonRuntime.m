@@ -14,7 +14,11 @@ static NSError *FCCPythonNSError(NSInteger code, NSString *message) {
 }
 
 static NSString *FCCCurrentPythonError(void) {
-    if (!PyErr_Occurred()) return @"Python側でエラーが発生しました。";
+    if (!PyErr_Occurred()) {
+        NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"fcc-python-startup-error.txt"];
+        NSString *saved = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        return saved.length ? saved : @"Python側でエラーが発生しました。";
+    }
     PyObject *type = NULL;
     PyObject *value = NULL;
     PyObject *traceback = NULL;
@@ -39,14 +43,20 @@ static NSString *FCCCurrentPythonError(void) {
             // A previous validation may have failed after CPython initialized.
             // Re-run the imports instead of permanently blocking every retry.
             PyGILState_STATE gil = PyGILState_Ensure();
+            NSString *diagnosticPath = [NSHomeDirectory() stringByAppendingPathComponent:@"fcc-python-startup-error.txt"];
+            [[NSFileManager defaultManager] removeItemAtPath:diagnosticPath error:nil];
             int retryResult = PyRun_SimpleString(
-                "import sys\n"
+                "import sys, traceback\n"
                 "sys.dont_write_bytecode = True\n"
-                "import pydantic_core\n"
-                "import pydantic_core._pydantic_core\n"
-                "import fastapi\n"
-                "import uvicorn\n"
-                "import fcc_ios_runtime\n"
+                "try:\n"
+                " import pydantic_core\n"
+                " import pydantic_core._pydantic_core\n"
+                " import fastapi\n"
+                " import uvicorn\n"
+                " import fcc_ios_runtime\n"
+                "except BaseException:\n"
+                " open(__import__('os').path.join(__import__('os').path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc())\n"
+                " raise\n"
             );
             if (retryResult != 0) {
                 NSString *message = FCCCurrentPythonError();
@@ -129,17 +139,23 @@ static NSString *FCCCurrentPythonError(void) {
             return NO;
         }
 
+        NSString *diagnosticPath = [homeDirectory stringByAppendingPathComponent:@"fcc-python-startup-error.txt"];
+        [[NSFileManager defaultManager] removeItemAtPath:diagnosticPath error:nil];
         int result = PyRun_SimpleString(
-            "import sys\n"
+            "import sys, traceback\n"
             "sys.dont_write_bytecode = True\n"
-            "import pydantic_core\n"
-            "import pydantic_core._pydantic_core\n"
-            "import fastapi\n"
-            "import uvicorn\n"
-            "import fcc_ios_runtime\n"
-            "print('FCC embedded CPython', sys.version)\n"
-            "print('pydantic-core', pydantic_core.__version__)\n"
-            "print('FastAPI', fastapi.__version__)\n"
+            "try:\n"
+            " import pydantic_core\n"
+            " import pydantic_core._pydantic_core\n"
+            " import fastapi\n"
+            " import uvicorn\n"
+            " import fcc_ios_runtime\n"
+            " print('FCC embedded CPython', sys.version)\n"
+            " print('pydantic-core', pydantic_core.__version__)\n"
+            " print('FastAPI', fastapi.__version__)\n"
+            "except BaseException:\n"
+            " open(__import__('os').path.join(__import__('os').path.expanduser('~'), 'fcc-python-startup-error.txt'), 'w').write(traceback.format_exc())\n"
+            " raise\n"
         );
         if (result != 0) {
             NSString *message = FCCCurrentPythonError();
