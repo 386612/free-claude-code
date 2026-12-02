@@ -82,7 +82,8 @@ def _add_file_sink(log_file: str | Path, level: str) -> int:
         # iOS does not ship CPython's _multiprocessing extension.
         # Keep Loguru file writes synchronous there; Loguru still serializes
         # access with its internal handler lock. Desktop defaults remain queued.
-        enqueue=os.environ.get("FCC_LOGURU_ENQUEUE", "1").lower() not in {"0", "false", "no"},
+        enqueue=os.environ.get("FCC_LOGURU_ENQUEUE", "1").lower()
+        not in {"0", "false", "no"},
     )
 
 

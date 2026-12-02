@@ -6,21 +6,10 @@ import socket
 import threading
 import traceback
 from pathlib import Path
-from typing import Protocol, override
+from typing import override
 
 from uvicorn import Config, Server
 
-
-class _RuntimeLifecycle(Protocol):
-    def http_started(self) -> None: ...
-
-    def begin_shutdown(self) -> None: ...
-
-    async def close(self) -> None: ...
-
-
-class _ASGIApplication(Protocol):
-    runtime: _RuntimeLifecycle
 
 
 _SERVER_THREAD: threading.Thread | None = None
@@ -61,6 +50,7 @@ def _serve() -> None:
     try:
         _prepare_environment()
         from free_claude_code.cli.commands import load_server_settings
+        from free_claude_code.runtime.asgi import RuntimeASGIApp
         from free_claude_code.runtime.bootstrap import build_asgi_app
 
         while True:
@@ -68,13 +58,13 @@ def _serve() -> None:
             settings = load_server_settings().model_copy(
                 update={"host": "127.0.0.1", "open_admin_browser": False}
             )
-            app: _ASGIApplication = build_asgi_app(
+            app = build_asgi_app(
                 settings, restart_callback=_request_restart
             )
 
             class IOSServer(Server):
                 def __init__(
-                    self, config: Config, runtime_app: _ASGIApplication
+                    self, config: Config, runtime_app: RuntimeASGIApp
                 ) -> None:
                     super().__init__(config)
                     self.runtime_app = runtime_app
@@ -144,7 +134,7 @@ def start_server(timeout: float = 45.0) -> int:
 
     with _LOCK:
         if _SERVER is not None and _SERVER.started and not _SERVER.should_exit:
-            return int(_SERVER.config.port)
+            return _SERVER.config.port
         if _SERVER_THREAD is None or not _SERVER_THREAD.is_alive():
             _READY.clear()
             _SERVER_ERROR = None
@@ -161,7 +151,7 @@ def start_server(timeout: float = 45.0) -> int:
         raise RuntimeError(_SERVER_ERROR)
     if _SERVER is None or not _SERVER.started:
         raise RuntimeError("FCCサーバーが起動状態になりませんでした。")
-    return int(_SERVER.config.port)
+    return _SERVER.config.port
 
 
 def stop_server(timeout: float = 6.0) -> None:
