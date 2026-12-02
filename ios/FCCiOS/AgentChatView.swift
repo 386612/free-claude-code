@@ -16,7 +16,7 @@ enum FCCAgentKind: Equatable {
 
     var modelView: String {
         switch self {
-        case .claude: return "messages"
+        case .claude: return "claude"
         case .codex: return "responses"
         }
     }
