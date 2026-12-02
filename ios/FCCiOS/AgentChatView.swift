@@ -533,7 +533,6 @@ struct AgentChatView: View {
                                     }
                                 }
                             }
-                            .id(turn.id)
                         }
 
                         if isSending {
