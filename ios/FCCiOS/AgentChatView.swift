@@ -34,7 +34,7 @@ private struct FCCAgentModel: Identifiable {
     let name: String
 }
 
-struct FCCAgentMessage: Identifiable, Codable {
+struct FCCAgentMessage: Identifiable {
     let id = UUID()
     let role: String
     let text: String
