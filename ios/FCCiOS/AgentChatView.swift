@@ -370,8 +370,6 @@ struct AgentChatView: View {
         }
     }
 
-    }
-
     private var chatLayout: some View {
         VStack(spacing: 0) {
             headerView
