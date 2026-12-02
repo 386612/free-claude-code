@@ -50,6 +50,16 @@ struct FCCAgentMessage: Identifiable {
     }
 }
 
+private struct FCCAgentMessageTurn: Identifiable {
+    let id: UUID
+    var messages: [FCCAgentMessage]
+
+    init(first: FCCAgentMessage) {
+        id = first.id
+        messages = [first]
+    }
+}
+
 private struct PendingFileWrite: Identifiable {
     let id = UUID()
     let path: String
@@ -100,6 +110,18 @@ struct AgentChatView: View {
     @State private var collapsedMessageIDs: Set<UUID> = []
     @State private var activeToolLabel: String?
     @State private var errorMessage: String?
+
+    private var messageTurns: [FCCAgentMessageTurn] {
+        var turns: [FCCAgentMessageTurn] = []
+        for message in messages {
+            if message.role == "user" || turns.isEmpty {
+                turns.append(FCCAgentMessageTurn(first: message))
+            } else {
+                turns[turns.count - 1].messages.append(message)
+            }
+        }
+        return turns
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -219,44 +241,41 @@ struct AgentChatView: View {
                             .padding(.top, 48)
                         }
 
-                        ForEach(messages) { message in
-                            if collapsedMessageIDs.contains(message.id) {
+                        ForEach(messageTurns) { turn in
+                            if collapsedMessageIDs.contains(turn.id) {
                                 HStack {
-                                    if message.role == "assistant" { Text("応答を折りたたみ中") } else { Text("ユーザーメッセージを折りたたみ中") }
-                                    Button("展開") { collapsedMessageIDs.remove(message.id) }
+                                    Text("このターンを折りたたみ中（\(turn.messages.count)件）")
+                                    Button("展開") { collapsedMessageIDs.remove(turn.id) }
                                         .font(.caption)
                                     Spacer()
                                 }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             } else {
-                                HStack(alignment: .top, spacing: 6) {
-                                    if message.role == "assistant" {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            messageBubble(message, isAssistant: true)
-                                            Button { collapsedMessageIDs.insert(message.id) } label: {
-                                                Image(systemName: "chevron.up")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(turn.messages) { message in
+                                        HStack {
+                                            if message.role == "assistant" {
+                                                messageBubble(message, isAssistant: true)
+                                                Spacer(minLength: 36)
+                                            } else {
+                                                Spacer(minLength: 36)
+                                                messageBubble(message, isAssistant: false)
                                             }
-                                            .accessibilityLabel("メッセージを折りたたむ")
                                         }
-                                        Spacer(minLength: 36)
-                                    } else {
-                                        Spacer(minLength: 36)
-                                        VStack(alignment: .trailing, spacing: 3) {
-                                            messageBubble(message, isAssistant: false)
-                                            Button { collapsedMessageIDs.insert(message.id) } label: {
-                                                Image(systemName: "chevron.up")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            .accessibilityLabel("メッセージを折りたたむ")
+                                    }
+                                    HStack {
+                                        Spacer()
+                                        Button { collapsedMessageIDs.insert(turn.id) } label: {
+                                            Image(systemName: "chevron.up")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
                                         }
+                                        .accessibilityLabel("ターンを折りたたむ")
                                     }
                                 }
                             }
-                            .id(message.id)
+                            .id(turn.id)
                         }
 
                         if isSending {
@@ -703,6 +722,13 @@ struct AgentChatView: View {
                 let name = item["display_name"] as? String ?? id
                 return FCCAgentModel(id: id, name: name)
             }
+            models = loaded
+            if !loaded.contains(where: { $0.id == selectedModel }) {
+                selectedModel = (object?["default_model_id"] as? String)
+                    .flatMap { id in loaded.first(where: { $0.id == id })?.id }
+                    ?? loaded.first?.id
+                    ?? ""
+            }
             if let selected = entries.first(where: { ($0["id"] as? String) == selectedModel }) {
                 let discoveredLimit = (selected["context_window"] as? Int)
                     ?? (selected["context_length"] as? Int)
@@ -710,13 +736,6 @@ struct AgentChatView: View {
                 if let discoveredLimit, discoveredLimit > 0, contextLimitValue == 0 {
                     contextLimitValue = discoveredLimit
                 }
-            }
-            models = loaded
-            if !loaded.contains(where: { $0.id == selectedModel }) {
-                selectedModel = (object?["default_model_id"] as? String)
-                    .flatMap { id in loaded.first(where: { $0.id == id })?.id }
-                    ?? loaded.first?.id
-                    ?? ""
             }
             if loaded.isEmpty {
                 errorMessage = "Webタブでプロバイダーとモデルを設定してください。"
