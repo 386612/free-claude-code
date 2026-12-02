@@ -732,10 +732,8 @@ struct AgentChatView: View {
             }
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let entries = object?["data"] as? [[String: Any]] ?? []
-            // These are FCC routing shortcuts, not guaranteed provider model identities.
-            // Selecting one can route to MODEL_OPUS/MODEL_SONNET etc., which may point
-            // to a completely different provider model.
-            let routingShortcutIDs: Set<String> = [
+            // Tier aliases are selectable with their effective provider target exposed.
+            let tierShortcutIDs: Set<String> = [
                 "claude-fable-5-2",
                 "claude-opus-5-5",
                 "claude-sonnet-5-5",
@@ -743,11 +741,15 @@ struct AgentChatView: View {
             ]
             let selectableEntries = entries.filter { item in
                 guard let id = item["id"] as? String else { return false }
-                return agent != .claude || !routingShortcutIDs.contains(id)
+                return !tierShortcutIDs.contains(id) || item["provider_model_ref"] is String
             }
             let loaded = selectableEntries.compactMap { item -> FCCAgentModel? in
                 guard let id = item["id"] as? String else { return nil }
-                let name = item["display_name"] as? String ?? id
+                let baseName = item["display_name"] as? String ?? id
+                let target = item["provider_model_ref"] as? String
+                let name = tierShortcutIDs.contains(id) && target != nil
+                    ? "\(baseName) → \(target!)"
+                    : baseName
                 return FCCAgentModel(id: id, name: name)
             }
             models = loaded

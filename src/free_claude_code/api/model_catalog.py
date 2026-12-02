@@ -139,9 +139,11 @@ def build_models_list_response(
     catalog = read_model_catalog(runtime, settings)
     if view in {ModelCatalogView.CLAUDE, ModelCatalogView.CLAUDE_DESKTOP}:
         return _build_claude_models_response(
-            catalog, desktop=view is ModelCatalogView.CLAUDE_DESKTOP
+            catalog,
+            settings,
+            desktop=view is ModelCatalogView.CLAUDE_DESKTOP,
         )
-    return _build_direct_models_response(catalog, view=view)
+    return _build_direct_models_response(catalog, settings=settings, view=view)
 
 
 def build_muse_models_list_response(
@@ -168,11 +170,71 @@ def build_muse_models_list_response(
     return catalog
 
 
+def _family_shortcut_models(
+    catalog: ModelCatalog,
+    settings: Settings,
+    *,
+    responses: bool,
+) -> list[ModelResponse]:
+    """Expose tier aliases together with the exact provider target they resolve to."""
+    catalog_by_ref = {model.provider_model_ref: model for model in catalog.models}
+    aliases: list[ModelResponse] = []
+    for tier, model_id, display_name in (
+        ("fable", "claude-fable-5-2", "Claude Fable 5.2"),
+        ("opus", "claude-opus-5-5", "Claude Opus 5.5"),
+        ("sonnet", "claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ("haiku", "claude-haiku-5-5", "Claude Haiku 5.5"),
+    ):
+        provider_model_ref = getattr(settings, f"model_{tier}") or settings.model
+        target = catalog_by_ref.get(provider_model_ref)
+        if target is None:
+            continue
+        aliases.append(
+            ModelResponse(
+                id=model_id,
+                display_name=display_name,
+                created_at=DISCOVERED_MODEL_CREATED_AT,
+                provider_model_ref=provider_model_ref,
+                api_backend="responses" if responses else None,
+                max_retries=0 if responses else None,
+                supports_reasoning=target.supports_reasoning,
+                input_modalities=_serialize_input_modalities(target.input_modalities),
+                context_window_tokens=context_window_for_client(target)
+                if responses
+                else None,
+                context_window_source=(
+                    "provider"
+                    if target.context_window_tokens is not None
+                    and target.context_window_tokens > 0
+                    else "default"
+                )
+                if responses
+                else None,
+                max_output_tokens=target.max_output_tokens if responses else None,
+                supports_reasoning_effort=(
+                    target.supports_reasoning is not False if responses else None
+                ),
+                reasoning_efforts=(
+                    _REASONING_EFFORTS
+                    if responses and target.supports_reasoning is not False
+                    else None
+                ),
+                inference_idle_timeout_seconds=(
+                    _INFERENCE_IDLE_TIMEOUT_SECONDS if responses else None
+                ),
+            )
+        )
+    return aliases
+
+
 def _build_claude_models_response(
-    catalog: ModelCatalog, *, desktop: bool = False
+    catalog: ModelCatalog,
+    settings: Settings,
+    *,
+    desktop: bool = False,
 ) -> ModelsListResponse:
-    """Keep shortcuts first and provider variants together in catalog order."""
-    models = list(SUPPORTED_CLAUDE_MODELS)
+    """Keep configured tier aliases first and provider variants together."""
+    models = _family_shortcut_models(catalog, settings, responses=False)
     for model in catalog.models:
         ref = model.provider_model_ref
         native = supports_native_messages(ref.partition("/")[0])
@@ -206,9 +268,14 @@ def _build_claude_models_response(
 def _build_direct_models_response(
     catalog: ModelCatalog,
     *,
+    settings: Settings,
     view: ModelCatalogView,
 ) -> ModelsListResponse:
-    models: list[ModelResponse] = []
+    models: list[ModelResponse] = (
+        _family_shortcut_models(catalog, settings, responses=True)
+        if view is ModelCatalogView.RESPONSES
+        else []
+    )
     timeout_seconds = (
         _INFERENCE_IDLE_TIMEOUT_SECONDS if view is ModelCatalogView.RESPONSES else None
     )

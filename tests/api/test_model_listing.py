@@ -79,14 +79,45 @@ def test_claude_shortcuts_are_exactly_four_current_versions_and_route_by_tier(
         if "/" not in string_payload(object_payload(row)["id"])
     }
     assert list(shortcuts.items()) == list(expected.items())
+    rows = {
+        string_payload(object_payload(row)["id"]): object_payload(row)
+        for row in object_array(response_object(response)["data"])
+    }
     router = ModelRouter(settings)
     for model_id in shortcuts:
         tier = string_payload(model_id).split("-")[1]
         target = f"deepseek/{tier}-target" if overrides else settings.model
-        assert (
-            router.resolve(string_payload(model_id)).primary.provider_model_ref
-            == target
-        )
+        assert rows[string_payload(model_id)]["provider_model_ref"] == target
+        assert router.resolve(string_payload(model_id)).primary.provider_model_ref == target
+
+
+@pytest.mark.parametrize(
+    ("tier", "model_id"),
+    [
+        ("fable", "claude-fable-5-2"),
+        ("opus", "claude-opus-5-5"),
+        ("sonnet", "claude-sonnet-5-5"),
+        ("haiku", "claude-haiku-5-5"),
+    ],
+)
+def test_responses_model_list_exposes_routable_family_aliases(tier: str, model_id: str) -> None:
+    from free_claude_code.application.routing import ModelRouter
+
+    target = f"deepseek/{tier}-target"
+    settings = _settings(model_fable=None, model_opus=None, model_haiku=None).model_copy(
+        update={f"model_{tier}": target}
+    )
+    response = TestClient(create_test_app(settings)).get("/v1/models?view=responses")
+    assert response.status_code == 200
+    rows = {
+        string_payload(object_payload(row)["id"]): object_payload(row)
+        for row in array_payload(response_object(response)["data"])
+    }
+    alias = rows[model_id]
+    assert alias["provider_model_ref"] == target
+    assert alias["apiBackend"] == "responses"
+    assert alias["maxRetries"] == 0
+    assert ModelRouter(settings).resolve(model_id).primary.provider_model_ref == target
 
 
 @pytest.mark.parametrize("view", ["messages", "responses"])
@@ -156,6 +187,12 @@ def test_sorted_catalog_retains_an_explicit_no_thinking_server_default(
     assert [
         object_payload(row)["provider_model_ref"]
         for row in array_payload(payload["data"])
+        if object_payload(row)["id"] not in {
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        }
     ] == [
         "deepseek/a-fallback",
         "open_router/apple",
@@ -216,11 +253,22 @@ def test_models_list_includes_configured_refs_cached_provider_models_and_aliases
     assert data["first_id"] == ids[0]
     assert data["last_id"] == ids[-1]
     assert data["has_more"] is False
-    assert all(
-        "provider_model_ref" not in object_payload(item)
-        and "apiBackend" not in object_payload(item)
+    rows = {
+        string_payload(object_payload(item)["id"]): object_payload(item)
         for item in array_payload(data["data"])
+    }
+    family_ids = {
+        "claude-fable-5-2",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    }
+    assert all(
+        "provider_model_ref" not in row and "apiBackend" not in row
+        for model_id, row in rows.items()
+        if model_id not in family_ids
     )
+    assert all(rows[model_id]["provider_model_ref"] for model_id in family_ids)
 
 
 def test_claude_models_use_custom_provider_display_name_without_changing_ids() -> None:
