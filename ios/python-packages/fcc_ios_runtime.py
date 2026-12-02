@@ -11,7 +11,6 @@ from typing import override
 from uvicorn import Config, Server
 
 
-
 _SERVER_THREAD: threading.Thread | None = None
 _SERVER: Server | None = None
 _SERVER_ERROR: str | None = None
@@ -58,14 +57,10 @@ def _serve() -> None:
             settings = load_server_settings().model_copy(
                 update={"host": "127.0.0.1", "open_admin_browser": False}
             )
-            app = build_asgi_app(
-                settings, restart_callback=_request_restart
-            )
+            app = build_asgi_app(settings, restart_callback=_request_restart)
 
             class IOSServer(Server):
-                def __init__(
-                    self, config: Config, runtime_app: RuntimeASGIApp
-                ) -> None:
+                def __init__(self, config: Config, runtime_app: RuntimeASGIApp) -> None:
                     super().__init__(config)
                     self.runtime_app = runtime_app
 
