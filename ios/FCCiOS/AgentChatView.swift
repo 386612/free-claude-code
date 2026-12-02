@@ -305,7 +305,7 @@ struct AgentChatView: View {
             Text(isAssistant ? agent.title : "あなた")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text(message.text)
+            Text((try? AttributedString(markdown: message.text)) ?? AttributedString(message.text))
                 .font(.body)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
