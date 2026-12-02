@@ -433,6 +433,11 @@ struct AgentChatView: View {
                                         Text(conversation.updatedAt.formatted(date: .abbreviated, time: .shortened))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                        if let size = FCCAgentConversationStore.encodedSize(of: conversation) {
+                                            Text("保存容量 約 \\(formattedByteCount(size))")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                     Spacer()
                                     if conversation.id == activeConversationID {
@@ -527,6 +532,12 @@ struct AgentChatView: View {
 
     private var effortSelection: Binding<String> {
         agent == .claude ? $claudeEffort : $codexEffort
+    }
+
+    private func formattedByteCount(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(bytes))
     }
 
     private func messageBubble(_ message: FCCAgentMessage, isAssistant: Bool) -> some View {
