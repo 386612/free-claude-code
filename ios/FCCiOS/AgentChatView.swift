@@ -64,6 +64,10 @@ struct AgentChatView: View {
     @State private var selectedModel = ""
     @AppStorage("fcc.claude.effort") private var claudeEffort = "auto"
     @AppStorage("fcc.codex.effort") private var codexEffort = "auto"
+    @AppStorage("fcc.agent.claude.context_limit") private var claudeContextLimit = 0
+    @AppStorage("fcc.agent.codex.context_limit") private var codexContextLimit = 0
+    @AppStorage("fcc.agent.auto_compact") private var autoCompact = true
+    @AppStorage("fcc.agent.compact_threshold") private var compactThreshold = 80
     @State private var conversationModel = ""
     @State private var messages: [FCCAgentMessage] = []
     @State private var conversations: [FCCAgentConversationRecord] = []
@@ -90,6 +94,10 @@ struct AgentChatView: View {
     @State private var liveAssistantText = ""
     @State private var generationStartedAt: Date?
     @State private var liveTokenRate = 0
+    @State private var latestInputTokens: Int?
+    @State private var latestOutputTokens: Int?
+    @State private var archivedHistoryData: Data?
+    @State private var collapsedMessageIDs: Set<UUID> = []
     @State private var activeToolLabel: String?
     @State private var errorMessage: String?
 
@@ -212,13 +220,40 @@ struct AgentChatView: View {
                         }
 
                         ForEach(messages) { message in
-                            HStack {
-                                if message.role == "assistant" {
-                                    messageBubble(message, isAssistant: true)
-                                    Spacer(minLength: 36)
-                                } else {
-                                    Spacer(minLength: 36)
-                                    messageBubble(message, isAssistant: false)
+                            if collapsedMessageIDs.contains(message.id) {
+                                HStack {
+                                    if message.role == "assistant" { Text("応答を折りたたみ中") } else { Text("ユーザーメッセージを折りたたみ中") }
+                                    Button("展開") { collapsedMessageIDs.remove(message.id) }
+                                        .font(.caption)
+                                    Spacer()
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            } else {
+                                HStack(alignment: .top, spacing: 6) {
+                                    if message.role == "assistant" {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            messageBubble(message, isAssistant: true)
+                                            Button { collapsedMessageIDs.insert(message.id) } label: {
+                                                Image(systemName: "chevron.up")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .accessibilityLabel("メッセージを折りたたむ")
+                                        }
+                                        Spacer(minLength: 36)
+                                    } else {
+                                        Spacer(minLength: 36)
+                                        VStack(alignment: .trailing, spacing: 3) {
+                                            messageBubble(message, isAssistant: false)
+                                            Button { collapsedMessageIDs.insert(message.id) } label: {
+                                                Image(systemName: "chevron.up")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .accessibilityLabel("メッセージを折りたたむ")
+                                        }
+                                    }
                                 }
                             }
                             .id(message.id)
@@ -383,6 +418,20 @@ struct AgentChatView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Section("コンテクスト") {
+                        TextField("上限トークン数（0＝未設定）", value: contextLimitSelection, format: .number)
+                            .keyboardType(.numberPad)
+                        Text("APIから上限が取得できない場合は、モデル仕様に合わせて設定してください。実測入力トークン数を基に使用率を計算します。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Toggle("自動要約・履歴圧縮", isOn: $autoCompact)
+                        Stepper("圧縮開始: \(compactThreshold)%", value: $compactThreshold, in: 50...95, step: 5)
+                        if archivedHistoryData != nil {
+                            Label("圧縮前の履歴データを保存済み", systemImage: "archivebox")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Section("モデル") {
                         Text(selectedModel.isEmpty ? "未選択" : selectedModel)
                             .foregroundStyle(.secondary)
@@ -437,6 +486,36 @@ struct AgentChatView: View {
                                             Text("保存容量 約 \(formattedByteCount(size))")
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
+                                        }
+                                        if let used = conversation.inputTokens {
+                                            let limit = conversation.contextLimitTokens ?? contextLimitValue
+                                            if limit > 0 {
+                                                let ratio = min(1.0, Double(used) / Double(limit))
+                                                HStack(spacing: 7) {
+                                                    ZStack {
+                                                        Circle().stroke(Color.secondary.opacity(0.2), lineWidth: 3)
+                                                        Circle().trim(from: 0, to: ratio).stroke(contextColor(ratio), style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+                                                    }
+                                                    .frame(width: 30, height: 30)
+                                                    VStack(alignment: .leading, spacing: 1) {
+                                                        Text("コンテクスト \(Int(ratio * 100))%")
+                                                            .font(.caption2.weight(.semibold))
+                                                        Text("\(used.formatted()) / \(limit.formatted()) tokens ・残り \(max(0, limit - used).formatted())")
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                }
+                                                if ratio >= 0.9 {
+                                                    Text("コンテクスト使用率が90%を超えています。履歴の圧縮を推奨します。")
+                                                        .font(.caption2).foregroundStyle(.red)
+                                                } else if ratio >= 0.8 {
+                                                    Text("コンテクスト使用率が80%を超えています。")
+                                                        .font(.caption2).foregroundStyle(.orange)
+                                                }
+                                            } else {
+                                                Text("入力トークン \(used.formatted()) ・上限未設定")
+                                                    .font(.caption2).foregroundStyle(.secondary)
+                                            }
                                         }
                                     }
                                     Spacer()
@@ -624,6 +703,14 @@ struct AgentChatView: View {
                 let name = item["display_name"] as? String ?? id
                 return FCCAgentModel(id: id, name: name)
             }
+            if let selected = entries.first(where: { ($0["id"] as? String) == selectedModel }) {
+                let discoveredLimit = (selected["context_window"] as? Int)
+                    ?? (selected["context_length"] as? Int)
+                    ?? (selected["max_input_tokens"] as? Int)
+                if let discoveredLimit, discoveredLimit > 0, contextLimitValue == 0 {
+                    contextLimitValue = discoveredLimit
+                }
+            }
             models = loaded
             if !loaded.contains(where: { $0.id == selectedModel }) {
                 selectedModel = (object?["default_model_id"] as? String)
@@ -705,6 +792,7 @@ struct AgentChatView: View {
         }
 
         do {
+            try await compactHistoryIfNeeded()
             let effectivePrompt = prompt.isEmpty ? "この画像を確認してください。" : prompt
             if agent == .claude {
                 try await sendClaude(effectivePrompt, imageData: imageData)
@@ -897,6 +985,15 @@ struct AgentChatView: View {
                   let eventType = payload["type"] as? String else { continue }
 
             switch eventType {
+            case "message_start":
+                let message = payload["message"] as? [String: Any]
+                let usage = message?["usage"] as? [String: Any]
+                latestInputTokens = (usage?["input_tokens"] as? Int ?? 0)
+                    + (usage?["cache_creation_input_tokens"] as? Int ?? 0)
+                    + (usage?["cache_read_input_tokens"] as? Int ?? 0)
+            case "message_delta":
+                let usage = payload["usage"] as? [String: Any]
+                if let output = usage?["output_tokens"] as? Int { latestOutputTokens = output }
             case "content_block_start":
                 currentBlock = payload["content_block"] as? [String: Any] ?? [:]
                 inputJSON = ""
@@ -973,8 +1070,14 @@ struct AgentChatView: View {
             guard line.hasPrefix("data:") else { continue }
             let payloadText = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
             guard let data = payloadText.data(using: .utf8),
-                  let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  payload["type"] as? String == "response.output_text.delta",
+                  let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if payload["type"] as? String == "response.completed",
+               let responseObject = payload["response"] as? [String: Any],
+               let usage = responseObject["usage"] as? [String: Any] {
+                latestInputTokens = usage["input_tokens"] as? Int
+                latestOutputTokens = usage["output_tokens"] as? Int
+            }
+            guard payload["type"] as? String == "response.output_text.delta",
                   let delta = payload["delta"] as? String else { continue }
             liveAssistantText += delta
             updateLiveTokenRate()
@@ -1138,6 +1241,10 @@ struct AgentChatView: View {
         guard !isSending else { return }
         let snapshot = FCCAgentConversationStore.snapshot(from: conversation)
         activeConversationID = conversation.id
+        latestInputTokens = conversation.inputTokens
+        latestOutputTokens = conversation.outputTokens
+        archivedHistoryData = snapshot.archivedHistoryData
+        collapsedMessageIDs = []
         messages = snapshot.messages
         claudeHistory = snapshot.claudeHistory
         codexHistory = snapshot.codexHistory
@@ -1175,6 +1282,10 @@ struct AgentChatView: View {
             messages: messages,
             claudeHistory: claudeHistory,
             codexHistory: codexHistory,
+            inputTokens: latestInputTokens,
+            outputTokens: latestOutputTokens,
+            contextLimitTokens: contextLimitValue > 0 ? contextLimitValue : nil,
+            archivedHistoryData: archivedHistoryData,
             existing: existing
         )
         if let index = conversations.firstIndex(where: { $0.id == id }) {
