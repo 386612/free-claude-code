@@ -4,6 +4,7 @@ struct FCCAgentConversationSnapshot {
     let messages: [FCCAgentMessage]
     let claudeHistory: [[String: Any]]
     let codexHistory: [[String: Any]]
+    let archivedHistoryData: Data?
 }
 
 struct FCCAgentStoredMessage: Codable, Identifiable {
@@ -22,6 +23,10 @@ struct FCCAgentConversationRecord: Codable, Identifiable {
     var messages: [FCCAgentStoredMessage]
     var claudeHistoryData: Data
     var codexHistoryData: Data
+    var inputTokens: Int?
+    var outputTokens: Int?
+    var contextLimitTokens: Int?
+    var archivedHistoryData: Data?
 }
 
 enum FCCAgentConversationStore {
@@ -70,6 +75,10 @@ enum FCCAgentConversationStore {
         messages: [FCCAgentMessage],
         claudeHistory: [[String: Any]],
         codexHistory: [[String: Any]],
+        inputTokens: Int? = nil,
+        outputTokens: Int? = nil,
+        contextLimitTokens: Int? = nil,
+        archivedHistoryData: Data? = nil,
         existing: FCCAgentConversationRecord?
     ) -> FCCAgentConversationRecord {
         let claudeData = (try? JSONSerialization.data(withJSONObject: claudeHistory, options: [.fragmentsAllowed])) ?? Data("[]".utf8)
@@ -82,7 +91,11 @@ enum FCCAgentConversationStore {
             updatedAt: Date(),
             messages: messages.map { FCCAgentStoredMessage(id: $0.id, role: $0.role, text: $0.text, imageData: $0.imageData) },
             claudeHistoryData: claudeData,
-            codexHistoryData: codexData
+            codexHistoryData: codexData,
+            inputTokens: inputTokens ?? existing?.inputTokens,
+            outputTokens: outputTokens ?? existing?.outputTokens,
+            contextLimitTokens: contextLimitTokens ?? existing?.contextLimitTokens,
+            archivedHistoryData: archivedHistoryData ?? existing?.archivedHistoryData
         )
     }
 
@@ -96,7 +109,7 @@ enum FCCAgentConversationStore {
         let messages = record.messages.map {
             FCCAgentMessage(id: $0.id, role: $0.role, text: $0.text, imageData: $0.imageData)
         }
-        return FCCAgentConversationSnapshot(messages: messages, claudeHistory: claude, codexHistory: codex)
+        return FCCAgentConversationSnapshot(messages: messages, claudeHistory: claude, codexHistory: codex, archivedHistoryData: record.archivedHistoryData)
     }
 
     // Read the previous single-conversation format for a one-time migration.
@@ -104,7 +117,7 @@ enum FCCAgentConversationStore {
         guard let data = UserDefaults.standard.data(forKey: legacyKey(for: agent)),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
-            return FCCAgentConversationSnapshot(messages: [], claudeHistory: [], codexHistory: [])
+            return FCCAgentConversationSnapshot(messages: [], claudeHistory: [], codexHistory: [], archivedHistoryData: nil)
         }
 
         let storedMessages = root["messages"] as? [[String: Any]] ?? []
@@ -116,6 +129,6 @@ enum FCCAgentConversationStore {
         }
         let claudeHistory = root["claudeHistory"] as? [[String: Any]] ?? []
         let codexHistory = root["codexHistory"] as? [[String: Any]] ?? []
-        return FCCAgentConversationSnapshot(messages: messages, claudeHistory: claudeHistory, codexHistory: codexHistory)
+        return FCCAgentConversationSnapshot(messages: messages, claudeHistory: claudeHistory, codexHistory: codexHistory, archivedHistoryData: nil)
     }
 }
