@@ -384,7 +384,6 @@ struct AgentChatView: View {
     }
 
     private var headerView: some View {
-        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(agent.title)
@@ -655,7 +654,6 @@ struct AgentChatView: View {
                 }
             }
             .padding()
-        }
     }
 
     private var effortSelection: Binding<String> {
