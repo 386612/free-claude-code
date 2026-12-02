@@ -92,10 +92,10 @@ enum FCCAgentConversationStore {
             messages: messages.map { FCCAgentStoredMessage(id: $0.id, role: $0.role, text: $0.text, imageData: $0.imageData) },
             claudeHistoryData: claudeData,
             codexHistoryData: codexData,
-            inputTokens: inputTokens ?? existing?.inputTokens,
-            outputTokens: outputTokens ?? existing?.outputTokens,
-            contextLimitTokens: contextLimitTokens ?? existing?.contextLimitTokens,
-            archivedHistoryData: archivedHistoryData ?? existing?.archivedHistoryData
+            inputTokens: inputTokens,
+            outputTokens: outputTokens,
+            contextLimitTokens: contextLimitTokens,
+            archivedHistoryData: archivedHistoryData
         )
     }
 
