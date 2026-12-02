@@ -10,7 +10,6 @@ from typing import override
 
 from uvicorn import Config, Server
 
-
 _SERVER_THREAD: threading.Thread | None = None
 _SERVER: Server | None = None
 _SERVER_ERROR: str | None = None
