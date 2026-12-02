@@ -1,399 +1,5 @@
-import SwiftUI
-import UIKit
-import Foundation
-import UniformTypeIdentifiers
-import PhotosUI
-import NaturalLanguage
-
-enum FCCAgentKind: Equatable {
-    case claude
-    case codex
-
-    var title: String {
-        switch self {
-        case .claude: return "Claude"
-        case .codex: return "Codex"
-        }
-    }
-
-    var modelView: String {
-        switch self {
-        case .claude: return "claude"
-        case .codex: return "responses"
-        }
-    }
-
-    var endpoint: String {
-        switch self {
-        case .claude: return "v1/messages"
-        case .codex: return "v1/responses"
-        }
-    }
-}
-
-private struct FCCAgentModel: Identifiable {
-    let id: String
-    let name: String
-}
-
-struct FCCAgentMessage: Identifiable {
-    let id: UUID
-    let role: String
-    let text: String
-    let imageData: Data?
-
-    init(id: UUID = UUID(), role: String, text: String, imageData: Data? = nil) {
-        self.id = id
-        self.role = role
-        self.text = text
-        self.imageData = imageData
-    }
-}
-
-private struct FCCAgentMessageTurn: Identifiable {
-    let id: UUID
-    var messages: [FCCAgentMessage]
-
-    init(first: FCCAgentMessage) {
-        id = first.id
-        messages = [first]
-    }
-}
-
-private struct PendingFileWrite: Identifiable {
-    let id = UUID()
-    let path: String
-    let content: String
-}
-
-struct AgentChatView: View {
-    let agent: FCCAgentKind
-    let serverURL: URL
-
-    @State private var models: [FCCAgentModel] = []
-    @State private var selectedModel = ""
-    @AppStorage("fcc.claude.effort") private var claudeEffort = "auto"
-    @AppStorage("fcc.codex.effort") private var codexEffort = "auto"
-    @AppStorage("fcc.agent.claude.context_limit") private var claudeContextLimit = 0
-    @AppStorage("fcc.agent.codex.context_limit") private var codexContextLimit = 0
-    @AppStorage("fcc.agent.auto_compact") private var autoCompact = true
-    @AppStorage("fcc.agent.compact_threshold") private var compactThreshold = 80
-    @State private var conversationModel = ""
-    @State private var messages: [FCCAgentMessage] = []
-    @State private var conversations: [FCCAgentConversationRecord] = []
-    @State private var activeConversationID: UUID?
-    @State private var isShowingConversations = false
-    @State private var isShowingSettings = false
-    @State private var claudeHistory: [[String: Any]] = []
-    @State private var codexHistory: [[String: Any]] = []
-    @State private var draft = ""
-    @FocusState private var isComposerFocused: Bool
-    @State private var photoSelection: PhotosPickerItem?
-    @State private var attachedImageData: Data?
-    @State private var attachedImagePreview: UIImage?
-    @State private var isLoadingAttachment = false
-    @State private var sendTask: Task<Void, Never>?
-    @State private var proxyToken = ""
-    @State private var workspaceURL: URL?
-    @State private var workspaceHasAccess = false
-    @State private var isImportingWorkspace = false
-    @State private var pendingWrite: PendingFileWrite?
-    @State private var writeContinuation: CheckedContinuation<Bool, Never>?
-    @State private var isLoadingModels = false
-    @State private var isSending = false
-    @State private var liveAssistantText = ""
-    @State private var generationStartedAt: Date?
-    @State private var liveTokenRate = 0
-    @State private var latestInputTokens: Int?
-    @State private var latestOutputTokens: Int?
-    @State private var archivedHistoryData: Data?
-    @State private var collapsedMessageIDs: Set<UUID> = []
-    @State private var activeToolLabel: String?
-    @State private var errorMessage: String?
-
-    private var messageTurns: [FCCAgentMessageTurn] {
-        var turns: [FCCAgentMessageTurn] = []
-        for message in messages {
-            if message.role == "user" || turns.isEmpty {
-                turns.append(FCCAgentMessageTurn(first: message))
-            } else {
-                turns[turns.count - 1].messages.append(message)
-            }
-        }
-        return turns
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(agent.title)
-                        .font(.headline)
-                    Spacer()
-                    Button {
-                        isShowingConversations = true
-                    } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                    }
-                    .accessibilityLabel("会話履歴")
-                    Button {
-                        startNewConversation()
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("新しい会話")
-                    Button {
-                        Task { await loadModels() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(isLoadingModels || isSending)
-                    Button {
-                        isShowingSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Claude設定")
-                }
-
-                if models.isEmpty {
-                    HStack {
-                        Text(isLoadingModels ? "モデルを読み込み中…" : "利用可能なモデルがありません")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if !isLoadingModels {
-                            Button("再読み込み") {
-                                Task { await loadModels() }
-                            }
-                            .font(.caption)
-                        }
-                    }
-                } else {
-                    HStack(spacing: 14) {
-                        Picker("モデル", selection: $selectedModel) {
-                            ForEach(models) { model in
-                                Text(model.name).tag(model.id)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .accessibilityLabel("モデル選択")
-
-                        HStack(spacing: 5) {
-                            Text("努力")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Picker("努力レベル", selection: effortSelection) {
-                                Text("自動").tag("auto")
-                                Text("低").tag("low")
-                                Text("標準").tag("medium")
-                                Text("高").tag("high")
-                                Text("非常に高").tag("xhigh")
-                                Text("最大").tag("max")
-                            }
-                            .pickerStyle(.menu)
-                            .labelsHidden()
-                            .accessibilityLabel("努力レベル")
-                        }
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    Image(systemName: "folder")
-                    Text(workspaceURL?.lastPathComponent ?? "作業フォルダー未選択")
-                        .lineLimit(1)
-                    Spacer()
-                    Text("ファイル操作")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.caption)
-
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                isComposerFocused = false
-            }
-
-            Divider()
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if messages.isEmpty {
-                            VStack(spacing: 8) {
-                                Image(systemName: "bubble.left.and.bubble.right")
-                                    .font(.largeTitle)
-                                    .foregroundStyle(.secondary)
-                                Text("\(agent.title)にメッセージを送信")
-                                    .font(.headline)
-                                Text("FCCで設定したモデルを使用します。作業フォルダー内の一覧・検索・読み取りができ、ファイル変更は毎回確認します。")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                                Text("任意のシェルコマンド実行には未対応です。")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 48)
-                        }
-
-                        ForEach(messageTurns) { turn in
-                            if collapsedMessageIDs.contains(turn.id) {
-                                HStack {
-                                    Text("このターンを折りたたみ中（\(turn.messages.count)件）")
-                                    Button("展開") { collapsedMessageIDs.remove(turn.id) }
-                                        .font(.caption)
-                                    Spacer()
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            } else {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    ForEach(turn.messages) { message in
-                                        HStack {
-                                            if message.role == "assistant" {
-                                                messageBubble(message, isAssistant: true)
-                                                Spacer(minLength: 36)
-                                            } else {
-                                                Spacer(minLength: 36)
-                                                messageBubble(message, isAssistant: false)
-                                            }
-                                        }
-                                    }
-                                    HStack {
-                                        Spacer()
-                                        Button { collapsedMessageIDs.insert(turn.id) } label: {
-                                            Image(systemName: "chevron.up")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .accessibilityLabel("ターンを折りたたむ")
-                                    }
-                                }
-                            }
-                            .id(turn.id)
-                        }
-
-                        if isSending {
-                            if !liveAssistantText.isEmpty {
-                                HStack {
-                                    messageBubble(FCCAgentMessage(role: "assistant", text: liveAssistantText), isAssistant: true)
-                                    Spacer(minLength: 36)
-                                }
-                            }
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text(activeToolLabel ?? "応答を生成中…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer(minLength: 4)
-                                if liveTokenRate > 0 {
-                                    Text("推定 \(liveTokenRate) tokens/s")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.vertical, 6)
-                        }
-                    }
-                    .padding()
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .onTapGesture {
-                    isComposerFocused = false
-                }
-                .onChange(of: messages.count) { _ in
-                    guard let last = messages.last else { return }
-                    withAnimation {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
-                }
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.vertical, 6)
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                if let preview = attachedImagePreview {
-                    HStack(spacing: 10) {
-                        Image(uiImage: preview)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        Text("画像を添付")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button {
-                            attachedImageData = nil
-                            attachedImagePreview = nil
-                            photoSelection = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityLabel("画像を削除")
-                    }
-                }
-
-                HStack(alignment: .bottom, spacing: 8) {
-                    PhotosPicker(selection: $photoSelection, matching: .images, photoLibrary: .shared()) {
-                        Image(systemName: "plus.circle")
-                            .font(.system(size: 26))
-                    }
-                    .disabled(isSending || isLoadingAttachment || selectedModel.isEmpty)
-                    .accessibilityLabel("画像を添付")
-
-                    TextField("メッセージを入力", text: $draft, axis: .vertical)
-                        .focused($isComposerFocused)
-                        .lineLimit(1...5)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(isSending || selectedModel.isEmpty)
-
-                    if isSending {
-                        Button {
-                            stopGeneration()
-                        } label: {
-                            Image(systemName: "stop.circle.fill")
-                                .font(.system(size: 30))
-                        }
-                        .accessibilityLabel("生成を停止")
-                    } else {
-                        Button {
-                            beginSending()
-                        } label: {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.system(size: 30))
-                        }
-                        .disabled(selectedModel.isEmpty || isLoadingAttachment || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachedImageData == nil))
-                        .accessibilityLabel("送信")
-                    }
-                }
-
-                if isLoadingAttachment {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                        Text("画像を読み込み中…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding()
-        }
+        chatLayout
         .navigationTitle(agent.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -639,6 +245,294 @@ struct AgentChatView: View {
         }
     }
 
+    }
+
+    private var chatLayout: some View {
+        VStack(spacing: 0) {
+            headerView
+            Divider()
+            messageListView
+            if let errorMessage { errorBanner(errorMessage) }
+            Divider()
+            composerView
+        }
+    }
+
+    private var headerView: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(agent.title)
+                        .font(.headline)
+                    Spacer()
+                    Button {
+                        isShowingConversations = true
+                    } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .accessibilityLabel("会話履歴")
+                    Button {
+                        startNewConversation()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("新しい会話")
+                    Button {
+                        Task { await loadModels() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isLoadingModels || isSending)
+                    Button {
+                        isShowingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Claude設定")
+                }
+
+                if models.isEmpty {
+                    HStack {
+                        Text(isLoadingModels ? "モデルを読み込み中…" : "利用可能なモデルがありません")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if !isLoadingModels {
+                            Button("再読み込み") {
+                                Task { await loadModels() }
+                            }
+                            .font(.caption)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        Picker("モデル", selection: $selectedModel) {
+                            ForEach(models) { model in
+                                Text(model.name).tag(model.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .accessibilityLabel("モデル選択")
+
+                        HStack(spacing: 5) {
+                            Text("努力")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Picker("努力レベル", selection: effortSelection) {
+                                Text("自動").tag("auto")
+                                Text("低").tag("low")
+                                Text("標準").tag("medium")
+                                Text("高").tag("high")
+                                Text("非常に高").tag("xhigh")
+                                Text("最大").tag("max")
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .accessibilityLabel("努力レベル")
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "folder")
+                    Text(workspaceURL?.lastPathComponent ?? "作業フォルダー未選択")
+                        .lineLimit(1)
+                    Spacer()
+                    Text("ファイル操作")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isComposerFocused = false
+            }
+
+    }
+
+    private var messageListView: some View {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if messages.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "bubble.left.and.bubble.right")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.secondary)
+                                Text("\(agent.title)にメッセージを送信")
+                                    .font(.headline)
+                                Text("FCCで設定したモデルを使用します。作業フォルダー内の一覧・検索・読み取りができ、ファイル変更は毎回確認します。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                Text("任意のシェルコマンド実行には未対応です。")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 48)
+                        }
+
+                        ForEach(messageTurns) { turn in
+                            if collapsedMessageIDs.contains(turn.id) {
+                                HStack {
+                                    Text("このターンを折りたたみ中（\(turn.messages.count)件）")
+                                    Button("展開") { collapsedMessageIDs.remove(turn.id) }
+                                        .font(.caption)
+                                    Spacer()
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            } else {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(turn.messages) { message in
+                                        HStack {
+                                            if message.role == "assistant" {
+                                                messageBubble(message, isAssistant: true)
+                                                Spacer(minLength: 36)
+                                            } else {
+                                                Spacer(minLength: 36)
+                                                messageBubble(message, isAssistant: false)
+                                            }
+                                        }
+                                    }
+                                    HStack {
+                                        Spacer()
+                                        Button { collapsedMessageIDs.insert(turn.id) } label: {
+                                            Image(systemName: "chevron.up")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .accessibilityLabel("ターンを折りたたむ")
+                                    }
+                                }
+                            }
+                            .id(turn.id)
+                        }
+
+                        if isSending {
+                            if !liveAssistantText.isEmpty {
+                                HStack {
+                                    messageBubble(FCCAgentMessage(role: "assistant", text: liveAssistantText), isAssistant: true)
+                                    Spacer(minLength: 36)
+                                }
+                            }
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text(activeToolLabel ?? "応答を生成中…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 4)
+                                if liveTokenRate > 0 {
+                                    Text("推定 \(liveTokenRate) tokens/s")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
+                    .padding()
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture {
+                    isComposerFocused = false
+                }
+                .onChange(of: messages.count) { _ in
+                    guard let last = messages.last else { return }
+                    withAnimation {
+                        proxy.scrollTo(last.id, anchor: .bottom)
+                    }
+                }
+            }
+
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+    }
+
+    private var composerView: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                if let preview = attachedImagePreview {
+                    HStack(spacing: 10) {
+                        Image(uiImage: preview)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        Text("画像を添付")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            attachedImageData = nil
+                            attachedImagePreview = nil
+                            photoSelection = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("画像を削除")
+                    }
+                }
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    PhotosPicker(selection: $photoSelection, matching: .images, photoLibrary: .shared()) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 26))
+                    }
+                    .disabled(isSending || isLoadingAttachment || selectedModel.isEmpty)
+                    .accessibilityLabel("画像を添付")
+
+                    TextField("メッセージを入力", text: $draft, axis: .vertical)
+                        .focused($isComposerFocused)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(isSending || selectedModel.isEmpty)
+
+                    if isSending {
+                        Button {
+                            stopGeneration()
+                        } label: {
+                            Image(systemName: "stop.circle.fill")
+                                .font(.system(size: 30))
+                        }
+                        .accessibilityLabel("生成を停止")
+                    } else {
+                        Button {
+                            beginSending()
+                        } label: {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.system(size: 30))
+                        }
+                        .disabled(selectedModel.isEmpty || isLoadingAttachment || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachedImageData == nil))
+                        .accessibilityLabel("送信")
+                    }
+                }
+
+                if isLoadingAttachment {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                        Text("画像を読み込み中…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
     private var effortSelection: Binding<String> {
         agent == .claude ? $claudeEffort : $codexEffort
     }
@@ -745,7 +639,11 @@ struct AgentChatView: View {
                     ?? (selected["context_length"] as? Int)
                     ?? (selected["max_input_tokens"] as? Int)
                 if let discoveredLimit, discoveredLimit > 0, contextLimitValue == 0 {
-                    contextLimitValue = discoveredLimit
+                    if agent == .claude {
+                        claudeContextLimit = discoveredLimit
+                    } else {
+                        codexContextLimit = discoveredLimit
+                    }
                 }
             }
             if loaded.isEmpty {

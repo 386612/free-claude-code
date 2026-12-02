@@ -1,16 +1,30 @@
 """In-process FCC server lifecycle for the embedded iOS runtime."""
 
-from __future__ import annotations
-
 import asyncio
 import os
+import socket
 import threading
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import Protocol, override
+
+from uvicorn import Config, Server
+
+
+class _RuntimeLifecycle(Protocol):
+    def http_started(self) -> None: ...
+
+    def begin_shutdown(self) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+class _ASGIApplication(Protocol):
+    runtime: _RuntimeLifecycle
+
 
 _SERVER_THREAD: threading.Thread | None = None
-_SERVER: Any = None
+_SERVER: Server | None = None
 _SERVER_ERROR: str | None = None
 _READY = threading.Event()
 _RESTART_REQUESTED = threading.Event()
@@ -46,8 +60,6 @@ def _serve() -> None:
 
     try:
         _prepare_environment()
-        from uvicorn import Config, Server
-
         from free_claude_code.cli.commands import load_server_settings
         from free_claude_code.runtime.bootstrap import build_asgi_app
 
@@ -56,25 +68,42 @@ def _serve() -> None:
             settings = load_server_settings().model_copy(
                 update={"host": "127.0.0.1", "open_admin_browser": False}
             )
-            app = build_asgi_app(settings, restart_callback=_request_restart)
+            app: _ASGIApplication = build_asgi_app(
+                settings, restart_callback=_request_restart
+            )
 
             class IOSServer(Server):
-                async def startup(self, sockets=None) -> None:
+                def __init__(
+                    self, config: Config, runtime_app: _ASGIApplication
+                ) -> None:
+                    super().__init__(config)
+                    self.runtime_app = runtime_app
+
+                @override
+                async def startup(
+                    self, sockets: list[socket.socket] | None = None
+                ) -> None:
                     await super().startup(sockets)
                     if self.started and not self.should_exit:
-                        app.runtime.http_started()
+                        self.runtime_app.runtime.http_started()
                         _READY.set()
 
-                async def shutdown(self, sockets=None) -> None:
-                    app.runtime.begin_shutdown()
+                @override
+                async def shutdown(
+                    self, sockets: list[socket.socket] | None = None
+                ) -> None:
+                    self.runtime_app.runtime.begin_shutdown()
                     await super().shutdown(sockets)
 
-                async def serve(self, sockets=None) -> None:
+                @override
+                async def serve(
+                    self, sockets: list[socket.socket] | None = None
+                ) -> None:
                     try:
                         await super().serve(sockets)
                     finally:
-                        app.runtime.begin_shutdown()
-                        await app.runtime.close()
+                        self.runtime_app.runtime.begin_shutdown()
+                        await self.runtime_app.runtime.close()
 
             config = Config(
                 app,
@@ -88,7 +117,7 @@ def _serve() -> None:
                 ws="none",
                 timeout_graceful_shutdown=5,
             )
-            server = IOSServer(config)
+            server = IOSServer(config, app)
             _SERVER = server
             asyncio.run(server.serve())
             if _RESTART_REQUESTED.is_set():
