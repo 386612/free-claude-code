@@ -3,6 +3,7 @@ import UIKit
 import Foundation
 import UniformTypeIdentifiers
 import PhotosUI
+import NaturalLanguage
 
 enum FCCAgentKind: Equatable {
     case claude
@@ -87,6 +88,8 @@ struct AgentChatView: View {
     @State private var isLoadingModels = false
     @State private var isSending = false
     @State private var liveAssistantText = ""
+    @State private var generationStartedAt: Date?
+    @State private var liveTokenRate = 0
     @State private var activeToolLabel: String?
     @State private var errorMessage: String?
 
@@ -233,6 +236,12 @@ struct AgentChatView: View {
                                 Text(activeToolLabel ?? "応答を生成中…")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                Spacer(minLength: 4)
+                                if liveTokenRate > 0 {
+                                    Text("推定 \(liveTokenRate) tokens/s")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                             .padding(.vertical, 6)
                         }
@@ -676,7 +685,13 @@ struct AgentChatView: View {
         messages.append(FCCAgentMessage(role: "user", text: displayText, imageData: imageData))
         errorMessage = nil
         isSending = true
-        defer { isSending = false }
+        generationStartedAt = Date()
+        liveTokenRate = 0
+        defer {
+            isSending = false
+            generationStartedAt = nil
+            liveTokenRate = 0
+        }
 
         do {
             let effectivePrompt = prompt.isEmpty ? "この画像を確認してください。" : prompt
@@ -881,6 +896,7 @@ struct AgentChatView: View {
                     let current = currentBlock?["text"] as? String ?? ""
                     currentBlock?["text"] = current + text
                     liveAssistantText += text
+                    updateLiveTokenRate()
                 } else if deltaType == "input_json_delta",
                           let partial = delta["partial_json"] as? String {
                     inputJSON += partial
@@ -930,12 +946,27 @@ struct AgentChatView: View {
 
     @MainActor
     private func performResponses(_ request: URLRequest) async throws -> [String: Any] {
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw apiError(from: data)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw apiError(message: "Codex APIからHTTP応答がありません。")
         }
-        guard let body = String(data: data, encoding: .utf8) else {
-            throw apiError(message: "Codex APIからUTF-8のストリームが返りませんでした。")
+        guard (200...299).contains(http.statusCode) else {
+            var errorBody = ""
+            for try await line in bytes.lines { errorBody += line + "\\n" }
+            throw apiError(from: Data(errorBody.utf8))
+        }
+        var body = ""
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            body += line + "\\n"
+            guard line.hasPrefix("data:") else { continue }
+            let payloadText = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            guard let data = payloadText.data(using: .utf8),
+                  let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  payload["type"] as? String == "response.output_text.delta",
+                  let delta = payload["delta"] as? String else { continue }
+            liveAssistantText += delta
+            updateLiveTokenRate()
         }
         do {
             return try FCCResponsesStreamParser.parse(body)
@@ -964,6 +995,21 @@ struct AgentChatView: View {
         } catch {
             return "Tool error: \(error.localizedDescription)"
         }
+    }
+
+    @MainActor
+    private func updateLiveTokenRate() {
+        guard let generationStartedAt else { return }
+        let elapsed = Date().timeIntervalSince(generationStartedAt)
+        guard elapsed > 0.25, !liveAssistantText.isEmpty else { return }
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = liveAssistantText
+        var tokenCount = 0
+        tokenizer.enumerateTokens(in: liveAssistantText.startIndex..<liveAssistantText.endIndex) { _, _ in
+            tokenCount += 1
+            return true
+        }
+        liveTokenRate = Int((Double(tokenCount) / elapsed).rounded())
     }
 
     private func toolStatusLabel(for name: String) -> String {
