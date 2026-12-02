@@ -86,6 +86,10 @@ enum FCCAgentConversationStore {
         )
     }
 
+    static func encodedSize(of record: FCCAgentConversationRecord) -> Int? {
+        try? JSONEncoder().encode(record).count
+    }
+
     static func snapshot(from record: FCCAgentConversationRecord) -> FCCAgentConversationSnapshot {
         let claude = (try? JSONSerialization.jsonObject(with: record.claudeHistoryData)) as? [[String: Any]] ?? []
         let codex = (try? JSONSerialization.jsonObject(with: record.codexHistoryData)) as? [[String: Any]] ?? []
