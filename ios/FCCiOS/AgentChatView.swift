@@ -434,7 +434,7 @@ struct AgentChatView: View {
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                         if let size = FCCAgentConversationStore.encodedSize(of: conversation) {
-                                            Text("保存容量 約 \\(formattedByteCount(size))")
+                                            Text("保存容量 約 \(formattedByteCount(size))")
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
                                         }
@@ -963,13 +963,13 @@ struct AgentChatView: View {
         }
         guard (200...299).contains(http.statusCode) else {
             var errorBody = ""
-            for try await line in bytes.lines { errorBody += line + "\\n" }
+            for try await line in bytes.lines { errorBody += line + "\n" }
             throw apiError(from: Data(errorBody.utf8))
         }
         var body = ""
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            body += line + "\\n"
+            body += line + "\n"
             guard line.hasPrefix("data:") else { continue }
             let payloadText = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
             guard let data = payloadText.data(using: .utf8),
