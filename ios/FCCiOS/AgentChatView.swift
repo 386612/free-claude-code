@@ -536,8 +536,12 @@ struct AgentChatView: View {
                                                         .font(.caption2).foregroundStyle(.orange)
                                                 }
                                             } else {
-                                                Text("入力トークン \(used.formatted()) ・上限未設定")
+                                                Text("入力 \(used.formatted()) tokens ・上限未設定")
                                                     .font(.caption2).foregroundStyle(.secondary)
+                                                if let output = conversation.outputTokens {
+                                                    Text("直近の出力: \(output.formatted()) tokens")
+                                                        .font(.caption2).foregroundStyle(.secondary)
+                                                }
                                             }
                                         }
                                     }
@@ -626,6 +630,9 @@ struct AgentChatView: View {
                 clearConversation()
             }
             conversationModel = newValue
+        }
+        .onChange(of: contextLimitValue) { _ in
+            persistConversation()
         }
         .task {
             await loadModels()
@@ -1172,7 +1179,7 @@ struct AgentChatView: View {
               Double(used) / Double(contextLimitValue) >= Double(compactThreshold) / 100.0 else { return }
 
         let currentHistory = agent == .claude ? claudeHistory : codexHistory
-        guard currentHistory.count > 8 else { return }
+        guard currentHistory.count > 2 else { return }
         do {
             let historyData = try JSONSerialization.data(withJSONObject: currentHistory, options: [.fragmentsAllowed])
             let archiveEnvelope: [String: Any] = [
