@@ -50,16 +50,6 @@ struct FCCAgentMessage: Identifiable {
     }
 }
 
-private struct FCCAgentMessageTurn: Identifiable {
-    let id: UUID
-    var messages: [FCCAgentMessage]
-
-    init(first: FCCAgentMessage) {
-        id = first.id
-        messages = [first]
-    }
-}
-
 private struct PendingFileWrite: Identifiable {
     let id = UUID()
     let path: String
@@ -78,6 +68,7 @@ struct AgentChatView: View {
     @AppStorage("fcc.agent.codex.context_limit") private var codexContextLimit = 0
     @AppStorage("fcc.agent.auto_compact") private var autoCompact = true
     @AppStorage("fcc.agent.compact_threshold") private var compactThreshold = 80
+    @AppStorage("fcc.agent.collapse_ai_replies_on_open") private var collapseAIRepliesOnOpen = false
     @State private var conversationModel = ""
     @State private var messages: [FCCAgentMessage] = []
     @State private var conversations: [FCCAgentConversationRecord] = []
@@ -110,18 +101,6 @@ struct AgentChatView: View {
     @State private var collapsedMessageIDs: Set<UUID> = []
     @State private var activeToolLabel: String?
     @State private var errorMessage: String?
-
-    private var messageTurns: [FCCAgentMessageTurn] {
-        var turns: [FCCAgentMessageTurn] = []
-        for message in messages {
-            if message.role == "user" || turns.isEmpty {
-                turns.append(FCCAgentMessageTurn(first: message))
-            } else {
-                turns[turns.count - 1].messages.append(message)
-            }
-        }
-        return turns
-    }
 
     var body: some View {
         chatLayout
@@ -181,6 +160,12 @@ struct AgentChatView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                    Section("表示") {
+                        Toggle("会話を開いたときAI返信を折り畳む", isOn: $collapseAIRepliesOnOpen)
+                        Text("ユーザーの発言は常に表示されます。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Section("モデル") {
                         Text(selectedModel.isEmpty ? "未選択" : selectedModel)
@@ -499,38 +484,43 @@ struct AgentChatView: View {
                             .padding(.top, 48)
                         }
 
-                        ForEach(messageTurns) { turn in
-                            if collapsedMessageIDs.contains(turn.id) {
-                                HStack {
-                                    Text("このターンを折りたたみ中（\(turn.messages.count)件）")
-                                    Button("展開") { collapsedMessageIDs.remove(turn.id) }
-                                        .font(.caption)
-                                    Spacer()
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            } else {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    ForEach(turn.messages) { message in
-                                        HStack {
-                                            if message.role == "assistant" {
-                                                messageBubble(message, isAssistant: true)
-                                                Spacer(minLength: 36)
-                                            } else {
-                                                Spacer(minLength: 36)
-                                                messageBubble(message, isAssistant: false)
-                                            }
-                                        }
-                                    }
+                        ForEach(messages) { message in
+                            if message.role == "assistant" {
+                                if collapsedMessageIDs.contains(message.id) {
                                     HStack {
                                         Spacer()
-                                        Button { collapsedMessageIDs.insert(turn.id) } label: {
-                                            Image(systemName: "chevron.up")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
+                                        Button {
+                                            collapsedMessageIDs.remove(message.id)
+                                        } label: {
+                                            Image(systemName: "chevron.down")
+                                                .font(.caption)
+                                                .foregroundStyle(.blue)
                                         }
-                                        .accessibilityLabel("ターンを折りたたむ")
+                                        .accessibilityLabel("AI返信を展開")
                                     }
+                                } else {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            messageBubble(message, isAssistant: true)
+                                            Spacer(minLength: 36)
+                                        }
+                                        HStack {
+                                            Spacer()
+                                            Button {
+                                                collapsedMessageIDs.insert(message.id)
+                                            } label: {
+                                                Image(systemName: "chevron.up")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.blue)
+                                            }
+                                            .accessibilityLabel("AI返信を折り畳む")
+                                        }
+                                    }
+                                }
+                            } else {
+                                HStack {
+                                    Spacer(minLength: 36)
+                                    messageBubble(message, isAssistant: false)
                                 }
                             }
                         }
@@ -1360,6 +1350,9 @@ struct AgentChatView: View {
         messages = legacy.messages
         claudeHistory = legacy.claudeHistory
         codexHistory = legacy.codexHistory
+        collapsedMessageIDs = collapseAIRepliesOnOpen
+            ? Set(legacy.messages.filter { $0.role == "assistant" }.map(\.id))
+            : []
         activeConversationID = UUID()
         if !messages.isEmpty {
             persistConversation()
@@ -1373,7 +1366,9 @@ struct AgentChatView: View {
         latestInputTokens = conversation.inputTokens
         latestOutputTokens = conversation.outputTokens
         archivedHistoryData = snapshot.archivedHistoryData
-        collapsedMessageIDs = []
+        collapsedMessageIDs = collapseAIRepliesOnOpen
+            ? Set(snapshot.messages.filter { $0.role == "assistant" }.map(\.id))
+            : []
         messages = snapshot.messages
         claudeHistory = snapshot.claudeHistory
         codexHistory = snapshot.codexHistory
