@@ -1318,6 +1318,10 @@ struct AgentChatView: View {
         messages = []
         claudeHistory = []
         codexHistory = []
+        latestInputTokens = nil
+        latestOutputTokens = nil
+        archivedHistoryData = nil
+        collapsedMessageIDs = []
         activeConversationID = UUID()
         errorMessage = nil
     }
