@@ -100,13 +100,15 @@ def test_claude_shortcuts_are_exactly_four_current_versions_and_route_by_tier(
         ("haiku", "claude-haiku-5-5"),
     ],
 )
-def test_responses_model_list_exposes_routable_family_aliases(tier: str, model_id: str) -> None:
+def test_responses_model_list_exposes_routable_family_aliases(
+    tier: str, model_id: str
+) -> None:
     from free_claude_code.application.routing import ModelRouter
 
     target = f"deepseek/{tier}-target"
-    settings = _settings(model_fable=None, model_opus=None, model_haiku=None).model_copy(
-        update={f"model_{tier}": target}
-    )
+    settings = _settings(
+        model_fable=None, model_opus=None, model_haiku=None
+    ).model_copy(update={f"model_{tier}": target})
     response = TestClient(create_test_app(settings)).get("/v1/models?view=responses")
     assert response.status_code == 200
     rows = {
@@ -117,7 +119,9 @@ def test_responses_model_list_exposes_routable_family_aliases(tier: str, model_i
     assert alias["provider_model_ref"] == target
     assert alias["apiBackend"] == "responses"
     assert alias["maxRetries"] == 0
-    assert ModelRouter(settings).resolve(model_id).primary.provider_model_ref == target
+    assert (
+        ModelRouter(settings).resolve(model_id).primary.provider_model_ref == target
+    )
 
 
 @pytest.mark.parametrize("view", ["messages", "responses"])

@@ -747,8 +747,8 @@ struct AgentChatView: View {
                 guard let id = item["id"] as? String else { return nil }
                 let baseName = item["display_name"] as? String ?? id
                 let target = item["provider_model_ref"] as? String
-                let name = tierShortcutIDs.contains(id) && target != nil
-                    ? "\(baseName) → \(target!)"
+                let name = tierShortcutIDs.contains(id)
+                    ? target.map { "\(baseName) → \($0)" } ?? baseName
                     : baseName
                 return FCCAgentModel(id: id, name: name)
             }
