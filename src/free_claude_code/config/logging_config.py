@@ -7,6 +7,7 @@ Loguru's JSON stores exception metadata in ``record.exception`` and context in
 """
 
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import override
@@ -78,7 +79,11 @@ def _add_file_sink(log_file: str | Path, level: str) -> int:
         mode="a",
         rotation="50 MB",
         retention=5,
-        enqueue=True,
+        # iOS does not ship CPython's _multiprocessing extension.
+        # Keep Loguru file writes synchronous there; Loguru still serializes
+        # access with its internal handler lock. Desktop defaults remain queued.
+        enqueue=os.environ.get("FCC_LOGURU_ENQUEUE", "1").lower()
+        not in {"0", "false", "no"},
     )
 
 

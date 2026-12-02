@@ -57,6 +57,14 @@ def catalog_models_from_response(
     seen_slugs: set[str] = set()
 
     for candidate in _catalog_candidates(models_response):
+        # Tier aliases are selectable request IDs, not separate provider models.
+        if candidate.wire_slug in {
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        }:
+            continue
         if candidate.wire_slug in seen_slugs:
             continue
         seen_slugs.add(candidate.wire_slug)

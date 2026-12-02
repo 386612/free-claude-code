@@ -47,6 +47,14 @@ _ROUTE_SETTINGS = (
     ("haiku", "model_haiku", "reasoning_haiku"),
     ("sonnet", "model_sonnet", "reasoning_sonnet"),
 )
+_TIER_SHORTCUT_MODEL_IDS = frozenset(
+    {
+        "claude-fable-5-2",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +283,12 @@ class ModelRouter:
             model: object = getattr(self._settings, route[1])
             if isinstance(model, str):
                 return model
+            if claude_model_name.lower() in _TIER_SHORTCUT_MODEL_IDS:
+                setting_name = route[1].replace("model_", "MODEL_").upper()
+                raise InvalidRequestError(
+                    f"{claude_model_name} is unavailable until {setting_name} "
+                    "is configured in Model Routing."
+                )
         return self._settings.model
 
     def _resolve_reasoning_preference(
