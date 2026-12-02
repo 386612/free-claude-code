@@ -18,8 +18,12 @@ enum FCCAgentConversationStore {
             return FCCAgentConversationSnapshot(messages: [], claudeHistory: [], codexHistory: [])
         }
 
-        let messagesData = (try? JSONSerialization.data(withJSONObject: root["messages"] ?? [])) ?? Data()
-        let messages = (try? JSONDecoder().decode([FCCAgentMessage].self, from: messagesData)) ?? []
+        let storedMessages = root["messages"] as? [[String: Any]] ?? []
+        let messages = storedMessages.compactMap { item -> FCCAgentMessage? in
+            guard let role = item["role"] as? String,
+                  let text = item["text"] as? String else { return nil }
+            return FCCAgentMessage(role: role, text: text)
+        }
         let claudeHistory = root["claudeHistory"] as? [[String: Any]] ?? []
         let codexHistory = root["codexHistory"] as? [[String: Any]] ?? []
         return FCCAgentConversationSnapshot(
