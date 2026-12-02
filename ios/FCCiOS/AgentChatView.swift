@@ -1,3 +1,128 @@
+import SwiftUI
+import UIKit
+import Foundation
+import UniformTypeIdentifiers
+import PhotosUI
+import NaturalLanguage
+
+enum FCCAgentKind: Equatable {
+    case claude
+    case codex
+
+    var title: String {
+        switch self {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        }
+    }
+
+    var modelView: String {
+        switch self {
+        case .claude: return "claude"
+        case .codex: return "responses"
+        }
+    }
+
+    var endpoint: String {
+        switch self {
+        case .claude: return "v1/messages"
+        case .codex: return "v1/responses"
+        }
+    }
+}
+
+private struct FCCAgentModel: Identifiable {
+    let id: String
+    let name: String
+}
+
+struct FCCAgentMessage: Identifiable {
+    let id: UUID
+    let role: String
+    let text: String
+    let imageData: Data?
+
+    init(id: UUID = UUID(), role: String, text: String, imageData: Data? = nil) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.imageData = imageData
+    }
+}
+
+private struct FCCAgentMessageTurn: Identifiable {
+    let id: UUID
+    var messages: [FCCAgentMessage]
+
+    init(first: FCCAgentMessage) {
+        id = first.id
+        messages = [first]
+    }
+}
+
+private struct PendingFileWrite: Identifiable {
+    let id = UUID()
+    let path: String
+    let content: String
+}
+
+struct AgentChatView: View {
+    let agent: FCCAgentKind
+    let serverURL: URL
+
+    @State private var models: [FCCAgentModel] = []
+    @State private var selectedModel = ""
+    @AppStorage("fcc.claude.effort") private var claudeEffort = "auto"
+    @AppStorage("fcc.codex.effort") private var codexEffort = "auto"
+    @AppStorage("fcc.agent.claude.context_limit") private var claudeContextLimit = 0
+    @AppStorage("fcc.agent.codex.context_limit") private var codexContextLimit = 0
+    @AppStorage("fcc.agent.auto_compact") private var autoCompact = true
+    @AppStorage("fcc.agent.compact_threshold") private var compactThreshold = 80
+    @State private var conversationModel = ""
+    @State private var messages: [FCCAgentMessage] = []
+    @State private var conversations: [FCCAgentConversationRecord] = []
+    @State private var activeConversationID: UUID?
+    @State private var isShowingConversations = false
+    @State private var isShowingSettings = false
+    @State private var claudeHistory: [[String: Any]] = []
+    @State private var codexHistory: [[String: Any]] = []
+    @State private var draft = ""
+    @FocusState private var isComposerFocused: Bool
+    @State private var photoSelection: PhotosPickerItem?
+    @State private var attachedImageData: Data?
+    @State private var attachedImagePreview: UIImage?
+    @State private var isLoadingAttachment = false
+    @State private var sendTask: Task<Void, Never>?
+    @State private var proxyToken = ""
+    @State private var workspaceURL: URL?
+    @State private var workspaceHasAccess = false
+    @State private var isImportingWorkspace = false
+    @State private var pendingWrite: PendingFileWrite?
+    @State private var writeContinuation: CheckedContinuation<Bool, Never>?
+    @State private var isLoadingModels = false
+    @State private var isSending = false
+    @State private var liveAssistantText = ""
+    @State private var generationStartedAt: Date?
+    @State private var liveTokenRate = 0
+    @State private var latestInputTokens: Int?
+    @State private var latestOutputTokens: Int?
+    @State private var archivedHistoryData: Data?
+    @State private var collapsedMessageIDs: Set<UUID> = []
+    @State private var activeToolLabel: String?
+    @State private var errorMessage: String?
+
+    private var messageTurns: [FCCAgentMessageTurn] {
+        var turns: [FCCAgentMessageTurn] = []
+        for message in messages {
+            if message.role == "user" || turns.isEmpty {
+                turns.append(FCCAgentMessageTurn(first: message))
+            } else {
+                turns[turns.count - 1].messages.append(message)
+            }
+        }
+        return turns
+    }
+
     var body: some View {
         chatLayout
         .navigationTitle(agent.title)
