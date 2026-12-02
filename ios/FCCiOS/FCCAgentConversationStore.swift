@@ -8,7 +8,7 @@ struct FCCAgentConversationSnapshot {
 
 enum FCCAgentConversationStore {
     private static func key(for agent: FCCAgentKind) -> String {
-        "fcc.agent.conversation.v1.\\(agent == .claude ? "claude" : "codex")"
+        "fcc.agent.conversation.v1.\(agent == .claude ? "claude" : "codex")"
     }
 
     static func load(for agent: FCCAgentKind) -> FCCAgentConversationSnapshot {
