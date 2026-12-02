@@ -163,9 +163,15 @@ def _family_shortcut_models(
     """Expose tier aliases together with the exact provider target they resolve to."""
     catalog_by_ref = {model.provider_model_ref: model for model in catalog.models}
     aliases: list[ModelResponse] = []
+    override_refs = {
+        "fable": settings.model_fable,
+        "opus": settings.model_opus,
+        "sonnet": settings.model_sonnet,
+        "haiku": settings.model_haiku,
+    }
     for tier, model_id, display_name in _FAMILY_SHORTCUTS:
-        provider_model_ref = getattr(settings, f"model_{tier}")
-        if not isinstance(provider_model_ref, str):
+        provider_model_ref = override_refs[tier]
+        if provider_model_ref is None:
             continue
         target = catalog_by_ref.get(provider_model_ref)
         if target is None:

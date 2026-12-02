@@ -203,7 +203,8 @@ def test_sorted_catalog_retains_an_explicit_no_thinking_server_default(
     assert [
         object_payload(row)["provider_model_ref"]
         for row in array_payload(payload["data"])
-        if object_payload(row)["id"] not in {
+        if object_payload(row)["id"]
+        not in {
             "claude-fable-5-2",
             "claude-opus-5-5",
             "claude-sonnet-5-5",
@@ -281,14 +282,17 @@ def test_models_list_includes_configured_refs_cached_provider_models_and_aliases
         for model_id, row in rows.items()
         if model_id not in family_ids
     )
-    assert set(rows).intersection(
-        {
-            "claude-fable-5-2",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
-            "claude-haiku-5-5",
-        }
-    ) == family_ids
+    assert (
+        set(rows).intersection(
+            {
+                "claude-fable-5-2",
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5",
+            }
+        )
+        == family_ids
+    )
     assert all(rows[model_id]["provider_model_ref"] for model_id in family_ids)
 
 
