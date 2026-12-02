@@ -72,6 +72,7 @@ struct AgentChatView: View {
     @State private var claudeHistory: [[String: Any]] = []
     @State private var codexHistory: [[String: Any]] = []
     @State private var draft = ""
+    @FocusState private var isComposerFocused: Bool
     @State private var photoSelection: PhotosPickerItem?
     @State private var attachedImageData: Data?
     @State private var attachedImagePreview: UIImage?
@@ -178,6 +179,10 @@ struct AgentChatView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isComposerFocused = false
+            }
 
             Divider()
 
@@ -234,6 +239,10 @@ struct AgentChatView: View {
                     }
                     .padding()
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onTapGesture {
+                    isComposerFocused = false
+                }
                 .onChange(of: messages.count) { _ in
                     guard let last = messages.last else { return }
                     withAnimation {
@@ -286,6 +295,7 @@ struct AgentChatView: View {
                     .accessibilityLabel("画像を添付")
 
                     TextField("メッセージを入力", text: $draft, axis: .vertical)
+                        .focused($isComposerFocused)
                         .lineLimit(1...5)
                         .textFieldStyle(.roundedBorder)
                         .disabled(isSending || selectedModel.isEmpty)
