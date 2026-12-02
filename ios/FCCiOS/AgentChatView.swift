@@ -34,7 +34,7 @@ private struct FCCAgentModel: Identifiable {
     let name: String
 }
 
-private struct FCCAgentMessage: Identifiable {
+struct FCCAgentMessage: Identifiable, Codable {
     let id = UUID()
     let role: String
     let text: String
@@ -280,6 +280,10 @@ struct AgentChatView: View {
         }
         .onAppear {
             resumeWorkspaceAccess()
+            restoreConversation()
+        }
+        .onChange(of: messages.count) { _ in
+            persistConversation()
         }
         .onDisappear {
             releaseWorkspaceAccess()
@@ -641,5 +645,22 @@ struct AgentChatView: View {
         claudeHistory = []
         codexHistory = []
         errorMessage = nil
+        persistConversation()
+    }
+
+    private func restoreConversation() {
+        let snapshot = FCCAgentConversationStore.load(for: agent)
+        messages = snapshot.messages
+        claudeHistory = snapshot.claudeHistory
+        codexHistory = snapshot.codexHistory
+    }
+
+    private func persistConversation() {
+        FCCAgentConversationStore.save(
+            for: agent,
+            messages: messages,
+            claudeHistory: claudeHistory,
+            codexHistory: codexHistory
+        )
     }
 }
