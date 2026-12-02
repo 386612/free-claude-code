@@ -59,12 +59,16 @@ def _cache_models(app: FastAPI, provider_id: str, *model_ids: str) -> None:
 def test_claude_shortcuts_are_exactly_four_current_versions_and_route_by_tier(
     view: str, overrides: bool
 ) -> None:
-    expected = {
-        "claude-fable-5-2": "Claude Fable 5.2",
-        "claude-opus-5-5": "Claude Opus 5.5",
-        "claude-sonnet-5-5": "Claude Sonnet 5.5",
-        "claude-haiku-5-5": "Claude Haiku 5.5",
-    }
+    expected = (
+        {
+            "claude-fable-5-2": "Claude Fable 5.2",
+            "claude-opus-5-5": "Claude Opus 5.5",
+            "claude-sonnet-5-5": "Claude Sonnet 5.5",
+            "claude-haiku-5-5": "Claude Haiku 5.5",
+        }
+        if overrides
+        else {}
+    )
     settings = _settings().model_copy(
         update={
             f"model_{tier}": f"deepseek/{tier}-target" if overrides else None
@@ -84,11 +88,19 @@ def test_claude_shortcuts_are_exactly_four_current_versions_and_route_by_tier(
         for row in object_array(response_object(response)["data"])
     }
     router = ModelRouter(settings)
+    if not overrides:
+        from free_claude_code.application.errors import InvalidRequestError
+
+        with pytest.raises(InvalidRequestError, match="MODEL_FABLE"):
+            router.resolve("claude-fable-5-2")
     for model_id in shortcuts:
         tier = string_payload(model_id).split("-")[1]
         target = f"deepseek/{tier}-target" if overrides else settings.model
         assert rows[string_payload(model_id)]["provider_model_ref"] == target
-        assert router.resolve(string_payload(model_id)).primary.provider_model_ref == target
+        assert (
+            router.resolve(string_payload(model_id)).primary.provider_model_ref
+            == target
+        )
 
 
 @pytest.mark.parametrize(
@@ -204,9 +216,7 @@ def test_sorted_catalog_retains_an_explicit_no_thinking_server_default(
         "wafer/z-fallback",
     ]
     assert payload["default_model_id"] == "claude-3-freecc-no-thinking/open_router/Zulu"
-    assert payload["first_id"] == (
-        "claude-fable-5-2" if view == "responses" else "deepseek/a-fallback"
-    )
+    assert payload["first_id"] == "deepseek/a-fallback"
     assert payload["last_id"] == "wafer/z-fallback"
     assert settings.model_fallbacks == (
         ModelFallback(model="wafer/z-fallback"),
@@ -231,7 +241,7 @@ def test_models_list_includes_configured_refs_cached_provider_models_and_aliases
     assert response.status_code == 200
     data = response_object(response)
     ids = [object_payload(item)["id"] for item in array_payload(data["data"])]
-    assert ids[0] == "claude-fable-5-2"
+    assert ids[0] == "claude-opus-5-5"
     assert [model_id for model_id in ids if "/" in string_payload(model_id)] == [
         "anthropic/deepseek/deepseek-chat",
         "claude-3-freecc-no-thinking/deepseek/deepseek-chat",
@@ -254,8 +264,10 @@ def test_models_list_includes_configured_refs_cached_provider_models_and_aliases
         display_names["claude-3-freecc-no-thinking/open_router/meta/llama-3.3"]
         == "open_router/meta/llama-3.3 (no thinking)"
     )
-    assert "claude-sonnet-5-5" in ids
-    assert "claude-fable-5-2" in ids
+    assert "claude-opus-5-5" in ids
+    assert "claude-haiku-5-5" in ids
+    assert "claude-fable-5-2" not in ids
+    assert "claude-sonnet-5-5" not in ids
     assert data["first_id"] == ids[0]
     assert data["last_id"] == ids[-1]
     assert data["has_more"] is False
@@ -263,17 +275,20 @@ def test_models_list_includes_configured_refs_cached_provider_models_and_aliases
         string_payload(object_payload(item)["id"]): object_payload(item)
         for item in array_payload(data["data"])
     }
-    family_ids = {
-        "claude-fable-5-2",
-        "claude-opus-5-5",
-        "claude-sonnet-5-5",
-        "claude-haiku-5-5",
-    }
+    family_ids = {"claude-opus-5-5", "claude-haiku-5-5"}
     assert all(
         "provider_model_ref" not in row and "apiBackend" not in row
         for model_id, row in rows.items()
         if model_id not in family_ids
     )
+    assert set(rows).intersection(
+        {
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        }
+    ) == family_ids
     assert all(rows[model_id]["provider_model_ref"] for model_id in family_ids)
 
 

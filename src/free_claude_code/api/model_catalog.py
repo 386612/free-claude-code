@@ -105,28 +105,12 @@ class ModelsListResponse(BaseModel):
     default_model_id: str | None = None
 
 
-SUPPORTED_CLAUDE_MODELS = [
-    ModelResponse(
-        id="claude-fable-5-2",
-        display_name="Claude Fable 5.2",
-        created_at=DISCOVERED_MODEL_CREATED_AT,
-    ),
-    ModelResponse(
-        id="claude-opus-5-5",
-        display_name="Claude Opus 5.5",
-        created_at=DISCOVERED_MODEL_CREATED_AT,
-    ),
-    ModelResponse(
-        id="claude-sonnet-5-5",
-        display_name="Claude Sonnet 5.5",
-        created_at=DISCOVERED_MODEL_CREATED_AT,
-    ),
-    ModelResponse(
-        id="claude-haiku-5-5",
-        display_name="Claude Haiku 5.5",
-        created_at=DISCOVERED_MODEL_CREATED_AT,
-    ),
-]
+_FAMILY_SHORTCUTS = (
+    ("fable", "claude-fable-5-2", "Claude Fable 5.2"),
+    ("opus", "claude-opus-5-5", "Claude Opus 5.5"),
+    ("sonnet", "claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    ("haiku", "claude-haiku-5-5", "Claude Haiku 5.5"),
+)
 
 
 def build_models_list_response(
@@ -179,13 +163,10 @@ def _family_shortcut_models(
     """Expose tier aliases together with the exact provider target they resolve to."""
     catalog_by_ref = {model.provider_model_ref: model for model in catalog.models}
     aliases: list[ModelResponse] = []
-    for tier, model_id, display_name in (
-        ("fable", "claude-fable-5-2", "Claude Fable 5.2"),
-        ("opus", "claude-opus-5-5", "Claude Opus 5.5"),
-        ("sonnet", "claude-sonnet-5-5", "Claude Sonnet 5.5"),
-        ("haiku", "claude-haiku-5-5", "Claude Haiku 5.5"),
-    ):
-        provider_model_ref = getattr(settings, f"model_{tier}") or settings.model
+    for tier, model_id, display_name in _FAMILY_SHORTCUTS:
+        provider_model_ref = getattr(settings, f"model_{tier}")
+        if not isinstance(provider_model_ref, str):
+            continue
         target = catalog_by_ref.get(provider_model_ref)
         if target is None:
             continue
