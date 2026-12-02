@@ -11,8 +11,12 @@ This directory contains the native iOS application, embedded Python runtime, and
 - In-process FCC ASGI server using Uvicorn, bound only to `127.0.0.1`.
 - FCC Admin UI displayed inside `WKWebView`.
 - Persistent embedded-Python console in the Terminal tab.
-- Claude tab using FCC's Anthropic Messages-compatible API.
+- Claude tab using FCC's Anthropic Messages-compatible API, with server-sent-event streaming and a stop-generation control.
 - Codex tab using FCC's OpenAI Responses-compatible API.
+- Separate persistent conversation histories for Claude and Codex, with conversation switching, deletion, automatic titles, and the last-used model restored per conversation.
+- Image attachments from the iOS photo library for Claude and Codex, compressed before upload and retained with conversation history.
+- Visible tool activity while the agent inspects or updates workspace files.
+- Message text copy actions and a dedicated connection-settings sheet.
 - Model discovery through FCC's `/v1/models` endpoint.
 - Workspace selection through the iOS document picker, retaining security-scoped access while the agent view is active.
 - Workspace file tools for listing, reading, and searching text files.
@@ -39,6 +43,7 @@ This is not yet a verified full-feature-equivalent port.
 - The latest Swift changes have not yet been compiled into the final IPA. The final device IPA build is intentionally deferred until implementation is complete.
 - The embedded interpreter, native extension loading, server startup, Admin UI, persistence, and configuration-driven restart still require real-device validation.
 - Claude and Codex tabs are FCC API clients with workspace file tools; they are not the official Claude or Codex apps and do not launch Claude Code or Codex CLI.
+- Claude chat currently supports image attachments. PDF/document attachments, voice input, projects, artifacts, and full interactive connector/MCP management are not implemented yet.
 - Workspace tools currently support listing, reading, searching, and approved file writes. Arbitrary shell commands, process execution, and running project test suites are not available in the iOS agent runtime.
 - FCC integrations that depend on external CLI executables or arbitrary subprocesses cannot be assumed to work on iOS.
 - Proxy authentication must be disabled in FCC or the configured proxy token must be entered in each agent tab.
