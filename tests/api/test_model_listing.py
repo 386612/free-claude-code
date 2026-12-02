@@ -204,7 +204,9 @@ def test_sorted_catalog_retains_an_explicit_no_thinking_server_default(
         "wafer/z-fallback",
     ]
     assert payload["default_model_id"] == "claude-3-freecc-no-thinking/open_router/Zulu"
-    assert payload["first_id"] == "deepseek/a-fallback"
+    assert payload["first_id"] == (
+        "claude-fable-5-2" if view == "responses" else "deepseek/a-fallback"
+    )
     assert payload["last_id"] == "wafer/z-fallback"
     assert settings.model_fallbacks == (
         ModelFallback(model="wafer/z-fallback"),
